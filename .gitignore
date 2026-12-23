@@ -42,3 +42,4 @@ next-env.d.ts
 # prisma migration and local db
 prisma/migrations
 prisma/dev.db
+!.env.example
