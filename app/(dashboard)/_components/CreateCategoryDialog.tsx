@@ -2,224 +2,126 @@
 
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-} from "@/components/ui/form";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TransactionType } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import {
-  CreateCategorySchema,
-  CreateCategorySchemaType,
-} from "@/schema/category";
+import { CreateCategorySchema, CreateCategorySchemaType } from "@/schema/category";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DialogDescription } from "@radix-ui/react-dialog";
 import { CircleOff, Loader2, PlusSquare } from "lucide-react";
-import React, { ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
-import Picker from "@emoji-mart/react";
-import data from "@emoji-mart/data";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import { CreateCategory } from "../_actions/categories";
-import { Category } from "@prisma/client";
+import type { Category } from "@prisma/client";
 import { toast } from "sonner";
-import { useTheme } from "next-themes";
+
+const EmojiPicker = dynamic(() => import("./EmojiPicker"), {
+  ssr: false,
+  loading: () => <p role="status" className="p-3 text-sm">Loading icons…</p>,
+});
 
 interface Props {
   type: TransactionType;
-  onSuccessCallback: (category: Category) => void;
+  onSuccessCallback?: (category: Category) => void;
   trigger?: ReactNode;
 }
 
-function CreateCategoryDialog({ type, onSuccessCallback, trigger }: Props) {
+export default function CreateCategoryDialog({ type, onSuccessCallback, trigger }: Props) {
   const [open, setOpen] = useState(false);
+  const [iconOpen, setIconOpen] = useState(false);
   const form = useForm({
     resolver: zodResolver(CreateCategorySchema),
-    defaultValues: {
-      name: "",
-      icon: "",
-      type,
-    },
+    defaultValues: { name: "", icon: "", type },
   });
-
   const queryClient = useQueryClient();
-  const theme = useTheme();
-
+  const toastId = `create-${type}-category`;
   const { mutate, isPending } = useMutation({
     mutationFn: CreateCategory,
-    onSuccess: async (data: Category) => {
-      form.reset({
-        name: "",
-        icon: "",
-        type,
-      });
-
-      toast.success(`Category ${data.name} created successfully 🎉`, {
-        id: "create-category",
-      });
-
-      onSuccessCallback(data);
-
-      await queryClient.invalidateQueries({
-        queryKey: ["categories"],
-      });
-
-      setOpen((prev) => !prev);
+    onSuccess: (result) => {
+      if (!result.category) {
+        form.setError("name", { message: result.error });
+        toast.dismiss(toastId);
+        return;
+      }
+      form.reset();
+      setIconOpen(false);
+      setOpen(false);
+      toast.success(`Category ${result.category.name} created`, { id: toastId });
+      onSuccessCallback?.(result.category);
+      return queryClient.invalidateQueries({ queryKey: ["categories", type] });
     },
-
-    onError: () => {
-      toast.error("Something went wrong", {
-        id: "create-category",
-      });
-    },
+    onError: () => toast.error("Could not create the category. Try again.", { id: toastId }),
   });
 
-  const onSubmit = useCallback(
-    (values: CreateCategorySchemaType) => {
-      toast.loading("Creating category...", {
-        id: "create-category",
-      });
-      mutate(values);
-    },
-    [mutate]
-  );
+  function onSubmit(values: CreateCategorySchemaType) {
+    if (isPending) return;
+    toast.loading("Creating category…", { id: toastId });
+    mutate(values);
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {trigger ? (
-          trigger
-        ) : (
-          <Button
-            variant="ghost"
-            className="flex border-separate items-center justify-start rounded-none border-b px-3 py-3 text-muted-foreground"
-          >
-            <PlusSquare className="mr-2 h-4 w-4" />
+        {trigger ?? (
+          <Button type="button" variant="ghost" className="flex justify-start rounded-none border-b px-3 text-muted-foreground">
+            <PlusSquare aria-hidden="true" />
             Create new
           </Button>
         )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            Create
-            <span
-              className={cn(
-                "m-1",
-                type === "income" ? "text-emerald-500" : "text-rose-500"
-              )}
-            >
-              {type}
-            </span>
-            category
-          </DialogTitle>
-          <DialogDescription>
-            Categories are used to group your transactions
-          </DialogDescription>
+          <DialogTitle>Create {type} category</DialogTitle>
+          <DialogDescription>Categories group your transactions.</DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Name</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Category" {...field} />
-                  </FormControl>
-                  <FormDescription>
-                    This is how your category will appear in the app
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="icon"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Icon</FormLabel>
-                  <FormControl>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button variant="outline" className="h-[100px] w-full">
-                          {form.watch("icon") ? (
-                            <div className="flex flex-col items-center gap-2">
-                              <span className="text-5xl" role="img">
-                                {field.value}
-                              </span>
-                              <p className="text-xs text-muted-foreground">
-                                Click to change
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col items-center gap-2">
-                              <CircleOff className="h-12 w-12" />
-                              <p className="text-xs text-muted-foreground">
-                                Click to select
-                              </p>
-                            </div>
-                          )}
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-full">
-                        <Picker
-                          data={data}
-                          theme={theme.resolvedTheme}
-                          onEmojiSelect={(emoji: { native: string }) => {
-                            field.onChange(emoji.native);
-                          }}
-                        />
-                      </PopoverContent>
-                    </Popover>
-                  </FormControl>
-                  <FormDescription>
-                    This is how your category will appear in the app
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
+          <form onSubmit={(event) => {
+            event.stopPropagation();
+            void form.handleSubmit(onSubmit)(event);
+          }} className="space-y-5">
+            <FormField control={form.control} name="name" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Name</FormLabel>
+                <FormControl><Input placeholder="Category" {...field} /></FormControl>
+                <FormMessage />
+              </FormItem>
+            )} />
+            <FormField control={form.control} name="icon" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Icon</FormLabel>
+                <Popover open={iconOpen} onOpenChange={setIconOpen}>
+                  <PopoverTrigger asChild>
+                    <FormControl>
+                      <Button ref={field.ref} type="button" variant="outline" className="h-20 w-full flex-col">
+                        {field.value ? <span className="text-3xl">{field.value}</span> : <CircleOff aria-hidden="true" />}
+                        {field.value ? "Change icon" : "Choose an icon"}
+                      </Button>
+                    </FormControl>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto max-w-[calc(100vw-1rem)] p-0">
+                    {iconOpen && <EmojiPicker onSelect={(icon) => {
+                      field.onChange(icon);
+                      setIconOpen(false);
+                    }} />}
+                  </PopoverContent>
+                </Popover>
+                <FormMessage />
+              </FormItem>
+            )} />
+            <DialogFooter>
+              <DialogClose asChild><Button type="button" variant="secondary" disabled={isPending} onClick={() => form.reset()}>Cancel</Button></DialogClose>
+              <Button type="submit" disabled={isPending} aria-busy={isPending}>
+                {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {isPending ? "Creating…" : "Create"}
+              </Button>
+            </DialogFooter>
           </form>
         </Form>
-
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                form.reset();
-              }}
-            >
-              Cancel
-            </Button>
-          </DialogClose>
-          <Button onClick={form.handleSubmit(onSubmit)} disabled={isPending}>
-            {isPending ? <Loader2 className="animate-spin" /> : "Create"}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
-
-export default CreateCategoryDialog;

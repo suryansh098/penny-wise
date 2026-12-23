@@ -1,7 +1,6 @@
 "use client";
 
 import { GetHistoryPeriodsResponseType } from "@/app/api/history-periods/route";
-import SkeletonWrapper from "@/components/SkeletonWrapper";
 import {
   Select,
   SelectContent,
@@ -11,62 +10,30 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Period, TimeFrame } from "@/lib/types";
-import { useQuery } from "@tanstack/react-query";
-
-interface Props {
-  period: Period;
-  setPeriod: (period: Period) => void;
-  timeframe: TimeFrame;
-  setTimeframe: (timeframe: TimeFrame) => void;
-}
 
 function HistoryPeriodSelector({
   period,
   setPeriod,
   timeframe,
   setTimeframe,
-}: Props) {
-  const historyPeriodsQuery = useQuery<GetHistoryPeriodsResponseType>({
-    queryKey: ["overview", "history", "periods"],
-    queryFn: () => fetch("/api/history-periods").then((res) => res.json()),
-  });
-
+  years,
+}: {
+  period: Period;
+  setPeriod: (period: Period) => void;
+  timeframe: TimeFrame;
+  setTimeframe: (timeframe: TimeFrame) => void;
+  years: GetHistoryPeriodsResponseType;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <SkeletonWrapper
-        isLoading={historyPeriodsQuery.isFetching}
-        fullWidth={false}
-      >
-        <Tabs
-          value={timeframe}
-          onValueChange={(value) => setTimeframe(value as TimeFrame)}
-        >
-          <TabsList aria-label="History timeframe" className="h-11">
-            <TabsTrigger value="month">Month</TabsTrigger>
-            <TabsTrigger value="year">Year</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </SkeletonWrapper>
-      <div className="flex flex-wrap items-center gap-2">
-        <SkeletonWrapper
-          isLoading={historyPeriodsQuery.isFetching}
-          fullWidth={false}
-        >
-          <YearSelector
-            period={period}
-            setPeriod={setPeriod}
-            years={historyPeriodsQuery.data || []}
-          />
-        </SkeletonWrapper>
-        {timeframe === "month" && (
-          <SkeletonWrapper
-            isLoading={historyPeriodsQuery.isFetching}
-            fullWidth={false}
-          >
-            <MonthSelector period={period} setPeriod={setPeriod} />
-          </SkeletonWrapper>
-        )}
-      </div>
+      <Tabs value={timeframe} onValueChange={(value) => setTimeframe(value as TimeFrame)}>
+        <TabsList aria-label="History timeframe" className="h-11">
+          <TabsTrigger value="month">Month</TabsTrigger>
+          <TabsTrigger value="year">Year</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <YearSelector period={period} setPeriod={setPeriod} years={years} />
+      {timeframe === "month" && <MonthSelector period={period} setPeriod={setPeriod} />}
     </div>
   );
 }

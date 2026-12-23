@@ -14,46 +14,35 @@ import { TransactionType } from "@/lib/types";
 import { Category } from "@prisma/client";
 import { PopoverTrigger } from "@radix-ui/react-popover";
 import { useQuery } from "@tanstack/react-query";
-import { forwardRef, useCallback, useEffect, useState } from "react";
+import { forwardRef, useState } from "react";
 import CreateCategoryDialog from "./CreateCategoryDialog";
 import { Check, ChevronsUpDown } from "lucide-react";
+import QueryError from "@/components/QueryError";
+import { fetchJson } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 interface Props extends Omit<ButtonProps, "type" | "onChange"> {
   type: TransactionType;
+  value?: string;
   onChange: (value: string) => void;
 }
 
 const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPicker(
-  { type, onChange, ...triggerProps }, ref
+  { type, value, onChange, ...triggerProps }, ref
 ) {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState("");
-
-  useEffect(() => {
-    if (!value) return;
-
-    // when the value changes call the onChange callback
-    onChange(value);
-  }, [onChange, value]);
 
   const categoriesQuery = useQuery({
     queryKey: ["categories", type],
-    queryFn: () =>
-      fetch(`/api/categories?type=${type}`).then((res) => res.json()),
+    queryFn: ({ signal }) => fetchJson<Category[]>(`/api/categories?type=${type}`, signal),
   });
 
-  const selectedCategory = categoriesQuery.data?.find(
-    (category: Category) => category.name === value
-  );
+  const selectedCategory = categoriesQuery.data?.find((category) => category.name === value);
 
-  const successCallback = useCallback(
-    (category: Category) => {
-      setValue(category.name);
-      setOpen((prev) => !prev);
-    },
-    [setValue, setOpen]
-  );
+  function selectCategory(name: string) {
+    onChange(name);
+    setOpen(false);
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -65,13 +54,13 @@ const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPic
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          aria-label={selectedCategory ? `Category, ${selectedCategory.name}` : "Category"}
+          aria-label={value ? `Category, ${value}` : "Category"}
           className="w-full justify-between px-3 font-normal"
         >
           {selectedCategory ? (
             <CategoryRow category={selectedCategory} />
           ) : (
-            "Select category"
+            value || "Select category"
           )}
           <ChevronsUpDown aria-hidden="true" className="opacity-70" />
         </Button>
@@ -85,24 +74,24 @@ const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPic
           <CommandInput placeholder="Search categories…" aria-label="Search categories" />
           <CreateCategoryDialog
             type={type}
-            onSuccessCallback={successCallback}
+            onSuccessCallback={(category) => selectCategory(category.name)}
           />
-          <CommandEmpty>
-            <p>Category not found</p>
-            <p className="text-xs text-muted-foreground">
-              Create a new category to use it here.
-            </p>
-          </CommandEmpty>
+          {categoriesQuery.isPending && <p role="status" className="p-3 text-sm">Loading categories…</p>}
+          {categoriesQuery.isError && <QueryError message="Could not load categories." retry={categoriesQuery.refetch} />}
+          {categoriesQuery.isSuccess && (
+            <CommandEmpty>
+              <p>Category not found</p>
+              <p className="text-xs text-muted-foreground">Create a new category to use it here.</p>
+            </CommandEmpty>
+          )}
           <CommandGroup>
             <CommandList>
               {categoriesQuery.data &&
                 categoriesQuery.data.map((category: Category) => (
                   <CommandItem
                     key={category.name}
-                    onSelect={() => {
-                      setValue(category.name);
-                      setOpen((prev) => !prev);
-                    }}
+                    value={category.name}
+                    onSelect={() => selectCategory(category.name)}
                   >
                     <CategoryRow category={category} />
                     <Check

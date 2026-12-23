@@ -2,7 +2,9 @@
 
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { GetTransactionHistoryResponseType } from "@/app/api/transactions-history/route";
-import { DateToUTCDate } from "@/lib/helpers";
+import QueryError from "@/components/QueryError";
+import { fetchJson } from "@/lib/queries";
+import { includesSelectedValue, transactionCsv, transactionCsvConfig } from "@/lib/transaction-table";
 import { useQuery } from "@tanstack/react-query";
 import {
   ColumnDef,
@@ -30,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { DataTableFacetedFilter } from "@/components/datatable/FacetedFilters";
 import { DataTableViewOptions } from "@/components/datatable/ColumnToggle";
 import { DataTablePagination } from "@/components/datatable/Pagination";
-import { download, generateCsv, mkConfig } from "export-to-csv";
+import { download } from "export-to-csv";
 import { Button } from "@/components/ui/button";
 import { ArrowDown, ArrowUp, ArrowUpDown, DownloadIcon, MoreHorizontal, TrashIcon } from "lucide-react";
 import {
@@ -48,8 +50,8 @@ import {
 import DeleteTransactionDialog from "./DeleteTransactionDialog";
 
 interface Props {
-  from: Date;
-  to: Date;
+  from: string;
+  to: string;
   dateControl: ReactNode;
 }
 
@@ -60,6 +62,7 @@ const emptyData: TransactionHistoryRow[] = [];
 const columns: ColumnDef<TransactionHistoryRow>[] = [
   {
     accessorKey: "category",
+    filterFn: includesSelectedValue,
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Category" />
     ),
@@ -95,6 +98,7 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
   },
   {
     accessorKey: "type",
+    filterFn: includesSelectedValue,
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Type" />
     ),
@@ -127,35 +131,21 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
   },
 ];
 
-const csvConfig = mkConfig({
-  fieldSeparator: ",",
-  decimalSeparator: ".",
-  useKeysAsHeaders: true,
-});
-
 function TransactionTable({ from, to, dateControl }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
 
   const transactionQuery = useQuery<GetTransactionHistoryResponseType>({
     queryKey: ["transactions", "history", from, to],
-    queryFn: () =>
-      fetch(
-        `/api/transactions-history?from=${DateToUTCDate(
-          from
-        )}&to=${DateToUTCDate(to)}`
-      ).then((res) => res.json()),
+    queryFn: ({ signal }) => fetchJson<GetTransactionHistoryResponseType>(
+      `/api/transactions-history?from=${from}&to=${to}`, signal
+    ),
   });
-
-  // eslint-disable-next-line
-  const handleExportCsv = (data: any[]) => {
-    const csv = generateCsv(csvConfig)(data);
-    download(csvConfig)(csv);
-  };
 
   const table = useReactTable({
     data: transactionQuery.data || emptyData,
     columns,
+    getRowId: (row) => row.id,
     getCoreRowModel: getCoreRowModel(),
     state: {
       sorting,
@@ -169,7 +159,7 @@ function TransactionTable({ from, to, dateControl }: Props) {
   });
 
   const categoriesOptions = useMemo(() => {
-    const categoriesMap = new Map();
+    const categoriesMap = new Map<string, { value: string; label: string }>();
     transactionQuery.data?.forEach((transaction) => {
       categoriesMap.set(transaction.category, {
         value: transaction.category,
@@ -177,8 +167,7 @@ function TransactionTable({ from, to, dateControl }: Props) {
       });
     });
 
-    const uniqueCategories = new Set(categoriesMap.values());
-    return Array.from(uniqueCategories);
+    return Array.from(categoriesMap.values());
   }, [transactionQuery.data]);
 
   const visibleColumns = table.getVisibleLeafColumns();
@@ -186,7 +175,7 @@ function TransactionTable({ from, to, dateControl }: Props) {
 
   return (
     <div className="space-y-4">
-      <div aria-label="Transaction filters and actions" role="group" className="flex flex-wrap items-center gap-2">
+      <div id="transaction-filters" tabIndex={-1} aria-label="Transaction filters and actions" role="group" className="flex flex-wrap items-center gap-2">
         <div className="w-full sm:w-auto">{dateControl}</div>
         <DataTableFacetedFilter
           title="Category"
@@ -207,19 +196,10 @@ function TransactionTable({ from, to, dateControl }: Props) {
           <Button
             variant="outline"
             size="sm"
-            disabled={transactionQuery.isLoading || table.getFilteredRowModel().rows.length === 0}
-            onClick={() => {
-              const data = table.getFilteredRowModel().rows.map((row) => ({
-                category: row.original.category,
-                categoryIcon: row.original.categoryIcon,
-                description: row.original.description,
-                type: row.original.type,
-                amount: row.original.amount,
-                formattedAmount: row.original.formattedAmount,
-                date: row.original.date,
-              }));
-              handleExportCsv(data);
-            }}
+            disabled={!transactionQuery.isSuccess || table.getFilteredRowModel().rows.length === 0}
+            onClick={() => download(transactionCsvConfig)(
+              transactionCsv(table.getFilteredRowModel().rows.map((row) => row.original))
+            )}
           >
             <DownloadIcon aria-hidden="true" />
             Export CSV
@@ -231,6 +211,8 @@ function TransactionTable({ from, to, dateControl }: Props) {
           <span className="sr-only">Loading transactions…</span>
           {[1, 2, 3].map((row) => <Skeleton key={row} className="h-12 w-full" />)}
         </div>
+      ) : transactionQuery.isError ? (
+        <QueryError message="Could not load transactions." retry={transactionQuery.refetch} />
       ) : (
         <>
           <div className="rounded-lg border">
@@ -371,10 +353,10 @@ function RowActions({ transaction }: { transaction: TransactionHistoryRow }) {
       <DeleteTransactionDialog
         open={showDeleteDialog}
         setOpen={setShowDeleteDialog}
-        transactionId={transaction.id}
+        transaction={transaction}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          actionTrigger.current?.focus();
+          (actionTrigger.current ?? document.getElementById("transaction-filters"))?.focus();
         }}
       />
       <DropdownMenu>
@@ -389,7 +371,7 @@ function RowActions({ transaction }: { transaction: TransactionHistoryRow }) {
           <DropdownMenuItem
             className="flex items-center gap-2"
             onSelect={() => {
-              setShowDeleteDialog((prev) => !prev);
+              setShowDeleteDialog(true);
             }}
           >
             <TrashIcon aria-hidden="true" className="h-4 w-4 text-muted-foreground" /> Delete

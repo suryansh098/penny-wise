@@ -1,47 +1,50 @@
 "use client";
 
 import { GetCategoriesStatsResponseType } from "@/app/api/stats/categories/route";
+import QueryError from "@/components/QueryError";
+import { fetchJson } from "@/lib/queries";
 import SkeletonWrapper from "@/components/SkeletonWrapper";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { DateToUTCDate, GetFormatterForCurrency } from "@/lib/helpers";
+import { GetFormatterForCurrency } from "@/lib/helpers";
 import { TransactionType } from "@/lib/types";
 import { UserSettings } from "@prisma/client";
 import { useQuery } from "@tanstack/react-query";
 import React, { useMemo } from "react";
 
 interface Props {
-  from: Date;
-  to: Date;
+  from: string;
+  to: string;
   userSettings: UserSettings;
 }
 
 function CategoriesStats({ userSettings, from, to }: Props) {
   const statsQuery = useQuery({
     queryKey: ["overview", "stats", "category", from, to],
-    queryFn: () =>
-      fetch(
-        `/api/stats/categories?from=${DateToUTCDate(from)}&to=${DateToUTCDate(
-          to
-        )}`
-      ).then((res) => res.json()),
+    queryFn: ({ signal }) => fetchJson<GetCategoriesStatsResponseType>(
+      `/api/stats/categories?from=${from}&to=${to}`, signal
+    ),
   });
 
   const formatter = useMemo(() => {
     return GetFormatterForCurrency(userSettings.currency);
   }, [userSettings.currency]);
 
+  if (statsQuery.isError) {
+    return <Card><QueryError message="Could not load category totals." retry={statsQuery.refetch} /></Card>;
+  }
+
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <SkeletonWrapper isLoading={statsQuery.isFetching}>
+      <SkeletonWrapper isLoading={statsQuery.isPending}>
         <CategoriesCard
           formatter={formatter}
           type="expense"
           data={statsQuery.data || []}
         />
       </SkeletonWrapper>
-      <SkeletonWrapper isLoading={statsQuery.isFetching}>
+      <SkeletonWrapper isLoading={statsQuery.isPending}>
         <CategoriesCard
           formatter={formatter}
           type="income"
@@ -59,11 +62,11 @@ function CategoriesCard({
 }: {
   data: GetCategoriesStatsResponseType;
   type: TransactionType;
-  formatter: Intl.NumberFormat;
+  formatter: ReturnType<typeof GetFormatterForCurrency>;
 }) {
   const filteredData = data.filter((el) => el.type === type);
   const total = filteredData.reduce(
-    (acc, el) => (acc += el._sum?.amount || 0),
+    (acc, el) => acc + Number(el.amount),
     0
   );
 
@@ -83,11 +86,10 @@ function CategoriesCard({
           <ScrollArea className="h-40 pr-3 [&_[data-radix-scroll-area-viewport]>div]:!block">
             <ul className="space-y-4">
               {filteredData.map((item) => {
-                const amount = item._sum.amount || 0;
-                const percentage = (amount * 100) / (total || amount);
+                const percentage = Number(item.amount) * 100 / total;
 
                 return (
-                  <li className="space-y-2" key={item.category}>
+                  <li className="space-y-2" key={JSON.stringify([item.category, item.categoryIcon])}>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         <span aria-hidden="true" className="mr-1.5">{item.categoryIcon}</span>
@@ -97,7 +99,7 @@ function CategoriesCard({
                         </span>
                       </span>
                       <span className="currency ml-auto text-right font-medium">
-                        {formatter.format(amount)}
+                        {formatter.format(item.amount)}
                       </span>
                     </div>
                     <Progress

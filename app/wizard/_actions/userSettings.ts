@@ -3,30 +3,26 @@
 import prisma from "@/lib/prisma";
 import { UpdateUserCurrencySchema } from "@/schema/userSettings";
 import { currentUser } from "@clerk/nextjs/server";
+import type { UserSettings } from "@prisma/client";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 export async function UpdateUserCurrency(currency: string) {
-  const parsedBody = UpdateUserCurrencySchema.safeParse({
-    currency,
-  });
-
-  if (!parsedBody.success) {
-    throw parsedBody.error;
-  }
+  const parsed = UpdateUserCurrencySchema.safeParse({ currency });
+  if (!parsed.success) return { error: "Choose a supported currency." };
 
   const user = await currentUser();
-  if (!user) {
-    redirect("/sign-in");
-  }
+  if (!user) redirect("/sign-in");
 
-  const userSettings = await prisma.userSettings.update({
-    where: {
-      userId: user.id,
-    },
-    data: {
-      currency,
-    },
-  });
+  const [settings] = await prisma.$queryRaw<UserSettings[]>`
+    INSERT INTO "UserSettings" ("userId", "currency") VALUES (${user.id}, ${parsed.data.currency})
+    ON CONFLICT ("userId") DO UPDATE SET "currency" = EXCLUDED."currency"
+    WHERE NOT "UserSettings"."currencyLocked" OR "UserSettings"."currency" = EXCLUDED."currency"
+    RETURNING "userId", "currency", "currencyLocked"
+  `;
 
-  return userSettings;
+  if (!settings) return { error: "Currency is locked after your first transaction." };
+
+  revalidatePath("/");
+  return { settings };
 }

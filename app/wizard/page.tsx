@@ -1,16 +1,8 @@
-import CurrencyComboBox from "@/components/CurrencyComboBox";
+import CurrencySetup from "./CurrencySetup";
 import Logo from "@/components/Logo";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import prisma from "@/lib/prisma";
 import { Separator } from "@/components/ui/separator";
 import { currentUser } from "@clerk/nextjs/server";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 async function page() {
@@ -19,6 +11,8 @@ async function page() {
   if (!user) {
     redirect("/sign-in");
   }
+
+  if (await prisma.userSettings.findUnique({ where: { userId: user.id } })) redirect("/");
 
   return (
     <div className="container mx-auto flex max-w-2xl flex-col justify-between gap-4 items-center">
@@ -30,26 +24,9 @@ async function page() {
           Let&apos;s get started by setting up your currency
         </h2>
 
-        <h3 className="mt-2 text-center text-sm text-muted-foreground">
-          You can change these settings at any time
-        </h3>
       </div>
       <Separator />
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle>Currency</CardTitle>
-          <CardDescription>
-            Set your default currency for transactions
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <CurrencyComboBox />
-        </CardContent>
-      </Card>
-      <Separator />
-      <Button className="w-full" asChild>
-        <Link href="/">I&apos;m done! Take me to the dashboard</Link>
-      </Button>
+      <CurrencySetup />
       <div className="mt-8">
         <Logo />
       </div>

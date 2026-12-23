@@ -1,5 +1,8 @@
 "use client";
 
+import type { GetHistoryPeriodsResponseType } from "@/app/api/history-periods/route";
+import QueryError from "@/components/QueryError";
+import { fetchJson } from "@/lib/queries";
 import type { GetHistoryDataResponseType } from "@/app/api/history-data/route";
 import { Card, CardContent } from "@/components/ui/card";
 import { GetFormatterForCurrency } from "@/lib/helpers";
@@ -45,33 +48,42 @@ function History({ userSettings }: { userSettings: UserSettings }) {
     return GetFormatterForCurrency(userSettings.currency);
   }, [userSettings.currency]);
 
-  const axisFormatter = useMemo(() => new Intl.NumberFormat(formatter.resolvedOptions().locale, {
+  const axisFormatter = useMemo(() => new Intl.NumberFormat(formatter.locale, {
     style: "currency",
     currency: userSettings.currency,
     notation: "compact",
     maximumFractionDigits: 1,
   }), [formatter, userSettings.currency]);
 
-  const historyDataQuery = useQuery<GetHistoryDataResponseType>({
-    queryKey: ["overview", "history", timeframe, period],
-    queryFn: () =>
-      fetch(
-        `/api/history-data?timeframe=${timeframe}&year=${period.year}&month=${period.month}`
-      ).then((res) => res.json()),
+  const periodsQuery = useQuery({
+    queryKey: ["overview", "history", "periods"],
+    queryFn: ({ signal }) => fetchJson<GetHistoryPeriodsResponseType>("/api/history-periods", signal),
   });
-
+  const years = periodsQuery.data ?? [];
+  const selectedYear = years.includes(period.year) ? period.year : years.at(-1) ?? period.year;
+  const activePeriod = { year: selectedYear, month: period.month };
+  const historyDataQuery = useQuery({
+    queryKey: ["overview", "history", timeframe, activePeriod],
+    enabled: periodsQuery.isSuccess,
+    queryFn: ({ signal }) => fetchJson<GetHistoryDataResponseType>(
+      `/api/history-data?timeframe=${timeframe}&year=${selectedYear}&month=${period.month}`, signal
+    ),
+  });
   const data = historyDataQuery.data ?? [];
 
   return (
     <section aria-labelledby="history-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="history-heading" className="section-heading">History</h2>
-        <HistoryPeriodSelector
-          period={period}
-          setPeriod={setPeriod}
-          timeframe={timeframe}
-          setTimeframe={setTimeframe}
-        />
+        {periodsQuery.isSuccess && (
+          <HistoryPeriodSelector
+            period={activePeriod}
+            setPeriod={setPeriod}
+            timeframe={timeframe}
+            setTimeframe={setTimeframe}
+            years={years}
+          />
+        )}
       </div>
       <Card>
         <CardContent className="space-y-4 p-4 sm:p-5">
@@ -83,8 +95,13 @@ function History({ userSettings }: { userSettings: UserSettings }) {
               </li>
             ))}
           </ul>
-          <SkeletonWrapper isLoading={historyDataQuery.isFetching}>
-            {data.length > 0 ? (
+          {periodsQuery.isError ? (
+            <QueryError message="Could not load history periods." retry={periodsQuery.refetch} />
+          ) : historyDataQuery.isError ? (
+            <QueryError message="Could not load history." retry={historyDataQuery.refetch} />
+          ) : (
+            <SkeletonWrapper isLoading={historyDataQuery.isPending}>
+              {data.length > 0 ? (
               <ResponsiveContainer width="100%" height={280} minWidth={0}>
                 <BarChart
                   data={data}
@@ -112,7 +129,7 @@ function History({ userSettings }: { userSettings: UserSettings }) {
                   {series.map(({ key, label, color }) => (
                     <Bar
                       key={key}
-                      dataKey={key}
+                      dataKey={(point: HistoryPoint) => Number(point[key])}
                       name={label}
                       fill={color}
                       radius={[2, 2, 0, 0]}
@@ -138,8 +155,9 @@ function History({ userSettings }: { userSettings: UserSettings }) {
                 <p className="text-muted-foreground">Choose a different month or year, or add a transaction.</p>
               </div>
             )}
-          </SkeletonWrapper>
-          {!historyDataQuery.isFetching && data.length > 0 && (
+            </SkeletonWrapper>
+          )}
+          {periodsQuery.isSuccess && historyDataQuery.isSuccess && data.length > 0 && (
             <details className="border-t pt-2 text-sm">
               <summary className="w-fit cursor-pointer rounded-md py-2 font-medium text-muted-foreground hover:text-foreground">
                 View Chart Data
@@ -177,7 +195,7 @@ function CustomTooltip({
 }: {
   point: HistoryPoint;
   label: string;
-  currencyFormatter: Intl.NumberFormat;
+  currencyFormatter: ReturnType<typeof GetFormatterForCurrency>;
 }) {
   return (
     <div className="w-max max-w-52 rounded-md border bg-popover p-3 text-xs text-popover-foreground">
@@ -185,7 +203,7 @@ function CustomTooltip({
       <dl className="space-y-1.5">
         {[
           ...series.map(({ key, label }) => ({ label, value: point[key] })),
-          { label: "Balance", value: point.income - point.expense },
+          { label: "Balance", value: point.balance },
         ].map(({ label, value }) => (
           <div key={label} className="flex items-baseline justify-between gap-3">
             <dt className="text-muted-foreground">{label}</dt>

@@ -1,44 +1,46 @@
 "use client";
 
 import { GetBalanceStatsReturnType } from "@/app/api/stats/balance/route";
+import QueryError from "@/components/QueryError";
+import { fetchJson } from "@/lib/queries";
 import SkeletonWrapper from "@/components/SkeletonWrapper";
 import { Card } from "@/components/ui/card";
-import { DateToUTCDate, GetFormatterForCurrency } from "@/lib/helpers";
+import { GetFormatterForCurrency } from "@/lib/helpers";
 import { UserSettings } from "@prisma/client";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  from: Date;
-  to: Date;
+  from: string;
+  to: string;
   userSettings: UserSettings;
 }
 
 function StatsCard({ from, to, userSettings }: Props) {
   const statsQuery = useQuery<GetBalanceStatsReturnType>({
     queryKey: ["overview", "stats", from, to],
-    queryFn: () =>
-      fetch(
-        `/api/stats/balance?from=${DateToUTCDate(from)}&to=${DateToUTCDate(to)}`
-      ).then((res) => res.json()),
+    queryFn: ({ signal }) => fetchJson<GetBalanceStatsReturnType>(
+      `/api/stats/balance?from=${from}&to=${to}`, signal
+    ),
   });
 
   const formatter = useMemo(() => {
     return GetFormatterForCurrency(userSettings.currency);
   }, [userSettings.currency]);
 
-  const income = statsQuery.data?.income || 0;
-  const expense = statsQuery.data?.expense || 0;
+  if (statsQuery.isError) {
+    return <Card><QueryError message="Could not load balances." retry={statsQuery.refetch} /></Card>;
+  }
 
-  const balance = income - expense;
+  const { income, expense, balance } = statsQuery.data ?? { income: 0, expense: 0, balance: 0 };
 
   return (
     <Card className="overflow-hidden">
       <dl className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <StatCard title="Balance" amount={formatter.format(balance)} isLoading={statsQuery.isFetching} emphasis />
-        <StatCard title="Income" amount={formatter.format(income)} isLoading={statsQuery.isFetching} isIncome />
-        <StatCard title="Expenses" amount={formatter.format(expense)} isLoading={statsQuery.isFetching} />
+        <StatCard title="Balance" amount={formatter.format(balance)} isLoading={statsQuery.isPending} emphasis />
+        <StatCard title="Income" amount={formatter.format(income)} isLoading={statsQuery.isPending} isIncome />
+        <StatCard title="Expenses" amount={formatter.format(expense)} isLoading={statsQuery.isPending} />
       </dl>
     </Card>
   );

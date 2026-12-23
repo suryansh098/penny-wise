@@ -1,3 +1,4 @@
+import { decimalText } from "@/lib/money";
 import prisma from "@/lib/prisma";
 import { OverviewQuerySchema } from "@/schema/overview";
 import { currentUser } from "@clerk/nextjs/server";
@@ -10,19 +11,15 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const from = searchParams.get("from");
-  const to = searchParams.get("to");
-
-  const queryParams = OverviewQuerySchema.safeParse({ from, to });
-  if (!queryParams.success) {
-    throw new Error(queryParams.error.message);
+  const range = OverviewQuerySchema.safeParse({
+    from: searchParams.get("from"),
+    to: searchParams.get("to"),
+  });
+  if (!range.success) {
+    return Response.json({ error: "Invalid date range." }, { status: 400 });
   }
 
-  const stats = await getCategoriesStats(
-    user.id,
-    queryParams.data.from,
-    queryParams.data.to
-  );
+  const stats = await getCategoriesStats(user.id, range.data);
 
   return Response.json(stats);
 }
@@ -30,15 +27,12 @@ export type GetCategoriesStatsResponseType = Awaited<
   ReturnType<typeof getCategoriesStats>
 >;
 
-async function getCategoriesStats(userId: string, from: Date, to: Date) {
+async function getCategoriesStats(userId: string, date: { gte: Date; lt: Date }) {
   const stats = await prisma.transaction.groupBy({
     by: ["type", "category", "categoryIcon"],
     where: {
       userId,
-      date: {
-        gte: from,
-        lte: to,
-      },
+      date,
     },
     _sum: {
       amount: true,
@@ -49,5 +43,8 @@ async function getCategoriesStats(userId: string, from: Date, to: Date) {
       },
     },
   });
-  return stats;
+  return stats.map(({ _sum, ...category }) => ({
+    ...category,
+    amount: decimalText(_sum.amount),
+  }));
 }

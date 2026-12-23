@@ -36,6 +36,7 @@ async function page() {
               </Button>
             }
             type="income"
+            currency={userSettings.currency}
           />
           <CreateTransactionDialog
             trigger={
@@ -45,6 +46,7 @@ async function page() {
               </Button>
             }
             type="expense"
+            currency={userSettings.currency}
           />
         </div>
       </div>
