@@ -4,6 +4,7 @@
 import React, { type FC, useState, useEffect, useRef } from "react";
 import { Button } from "./button";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { CalendarDays } from "lucide-react";
 import { Calendar } from "./calendar";
 import { DateInput } from "./date-input";
 import { Label } from "./label";
@@ -344,38 +345,29 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
       }}
     >
       <PopoverTrigger asChild>
-        <Button size={"lg"} variant="outline">
-          <div className="text-right">
-            <div className="py-1">
-              <div>{`${formatDate(range.from, locale)}${
-                range.to != null ? " - " + formatDate(range.to, locale) : ""
-              }`}</div>
-            </div>
-            {rangeCompare != null && (
-              <div className="opacity-60 text-xs -mt-1">
-                <>
-                  vs. {formatDate(rangeCompare.from, locale)}
-                  {rangeCompare.to != null
-                    ? ` - ${formatDate(rangeCompare.to, locale)}`
-                    : ""}
-                </>
-              </div>
+        <Button
+          variant="outline"
+          aria-label={`Date range, ${formatDate(range.from, locale)}${range.to ? ` to ${formatDate(range.to, locale)}` : ""}`}
+          className="h-auto min-h-11 w-full justify-between whitespace-normal px-3 text-left sm:w-auto md:min-h-9"
+        >
+          <CalendarDays aria-hidden="true" />
+          <span className="min-w-0">
+            <span>{formatDate(range.from, locale)}{range.to && ` – ${formatDate(range.to, locale)}`}</span>
+            {rangeCompare && (
+              <span className="block text-xs text-muted-foreground">
+                vs. {formatDate(rangeCompare.from, locale)}
+                {rangeCompare.to && ` – ${formatDate(rangeCompare.to, locale)}`}
+              </span>
             )}
-          </div>
-          <div className="pl-1 opacity-60 -mr-2 scale-125">
-            {isOpen ? (
-              <ChevronUpIcon width={24} />
-            ) : (
-              <ChevronDownIcon width={24} />
-            )}
-          </div>
+          </span>
+          {isOpen ? <ChevronUpIcon aria-hidden="true" /> : <ChevronDownIcon aria-hidden="true" />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align={align} className="w-auto">
+      <PopoverContent align={align} className="max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-1rem)] overflow-auto overscroll-contain p-2">
         <div className="flex py-2">
           <div className="flex">
             <div className="flex flex-col">
-              <div className="flex flex-col lg:flex-row gap-2 px-3 justify-end items-center lg:items-start pb-4 lg:pb-0">
+              <div className="flex flex-col gap-2 px-1 pb-2 sm:px-3 lg:flex-row lg:items-start">
                 {showCompare && (
                   <div className="flex items-center space-x-2 pr-4 py-1">
                     <Switch
@@ -416,8 +408,9 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
                   </div>
                 )}
                 <div className="flex flex-col gap-2">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <DateInput
+                      label="Start date"
                       value={range.from}
                       onChange={(date) => {
                         const toDate =
@@ -429,8 +422,9 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
                         }));
                       }}
                     />
-                    <div className="py-1">-</div>
+                    <span aria-hidden="true">–</span>
                     <DateInput
+                      label="End date"
                       value={range.to}
                       onChange={(date) => {
                         const fromDate = date < range.from ? date : range.from;
@@ -443,8 +437,9 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
                     />
                   </div>
                   {rangeCompare != null && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <DateInput
+                        label="Comparison start date"
                         value={rangeCompare?.from}
                         onChange={(date) => {
                           if (rangeCompare) {
@@ -465,8 +460,9 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
                           }
                         }}
                       />
-                      <div className="py-1">-</div>
+                      <span aria-hidden="true">–</span>
                       <DateInput
+                        label="Comparison end date"
                         value={rangeCompare?.to}
                         onChange={(date) => {
                           if (rangeCompare && rangeCompare.from) {
@@ -493,8 +489,8 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
                     setPreset(value);
                   }}
                 >
-                  <SelectTrigger className="w-[180px] mx-auto mb-2">
-                    <SelectValue placeholder="Select..." />
+                  <SelectTrigger aria-label="Date range preset" className="mx-auto mb-2 h-11 w-44">
+                    <SelectValue placeholder="Choose a preset" />
                   </SelectTrigger>
                   <SelectContent>
                     {PRESETS.map((preset) => (
@@ -505,7 +501,7 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
                   </SelectContent>
                 </Select>
               )}
-              <div>
+              <div className="mx-auto">
                 <Calendar
                   mode="range"
                   onSelect={(value: { from?: Date; to?: Date } | undefined) => {
@@ -527,8 +523,8 @@ export const DateRangePicker: FC<DateRangePickerProps> & {
             </div>
           </div>
           {!isSmallScreen && (
-            <div className="flex flex-col items-end gap-1 pr-2 pl-6 pb-6">
-              <div className="flex w-full flex-col items-end gap-1 pr-2 pl-6 pb-6">
+            <div className="flex flex-col items-end gap-1 px-2 pb-2">
+              <div className="flex w-full flex-col items-end gap-1">
                 {PRESETS.map((preset) => (
                   <PresetButton
                     key={preset.name}

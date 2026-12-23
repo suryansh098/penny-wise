@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogHeader,
   DialogContent,
+  DialogDescription,
   DialogTrigger,
   DialogTitle,
   DialogFooter,
@@ -21,7 +22,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -70,7 +70,7 @@ function CreateTransactionDialog({ trigger, type }: Props) {
   const { mutate, isPending } = useMutation({
     mutationFn: CreateTransaction,
     onSuccess: () => {
-      toast.success("Transaction created successfully 🎉", {
+      toast.success("Transaction created successfully", {
         id: "create-transaction",
       });
 
@@ -93,7 +93,7 @@ function CreateTransactionDialog({ trigger, type }: Props) {
 
   const onSubmit = useCallback(
     (values: CreateTransactionSchemaType) => {
-      toast.loading("Creating transaction...", {
+      toast.loading("Creating transaction…", {
         id: "create-transaction",
       });
 
@@ -105,71 +105,67 @@ function CreateTransactionDialog({ trigger, type }: Props) {
     [mutate]
   );
 
+  const transactionLabel = type === "income" ? "Income" : "Expense";
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            Create a new{" "}
-            <span
-              className={cn(
-                "mt-1",
-                type === "income" ? "text-emerald-500" : "text-rose-500"
-              )}
-            >
-              {type}
-            </span>
-          </DialogTitle>
+      <DialogContent
+        onOpenAutoFocus={(event) => {
+          if (window.matchMedia("(pointer: coarse)").matches) {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement | null)?.focus();
+          }
+        }}
+        className="max-w-md gap-6 p-5 sm:p-6"
+      >
+        <DialogHeader className="pr-10 text-left">
+          <DialogTitle>New {transactionLabel}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Enter the amount, category, and date for this transaction.
+          </DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)}>
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Description</FormLabel>
-                  <FormControl>
-                    <Input defaultValue="" {...field} />
-                  </FormControl>
-                  <FormDescription>
-                    Transaction description (optional)
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
+          <form className="space-y-5" onSubmit={form.handleSubmit(onSubmit)}>
             <FormField
               control={form.control}
               name="amount"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Amount</FormLabel>
+                  <FormLabel>Amount <span aria-hidden="true">*</span></FormLabel>
                   <FormControl>
-                    <Input defaultValue={0} type="number" {...field} />
+                    <Input
+                      {...field}
+                      value={field.value ?? ""}
+                      type="number"
+                      step="any"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      aria-required="true"
+                      placeholder="0.00"
+                      className="currency h-11 text-base"
+                    />
                   </FormControl>
-                  <FormDescription>
-                    Transaction amount (required)
-                  </FormDescription>
+                  <FormMessage />
                 </FormItem>
               )}
             />
-            <div className="flex items-center justify-between gap-2">
+            <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
               <FormField
                 control={form.control}
                 name="category"
-                render={() => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>Category</FormLabel>
+                render={({ field }) => (
+                  <FormItem className="min-w-0">
+                    <FormLabel>Category <span aria-hidden="true">*</span></FormLabel>
                     <FormControl>
                       <CategoryPicker
+                        ref={field.ref}
                         type={type}
                         onChange={handleCategoryChange}
+                        aria-required="true"
                       />
                     </FormControl>
-                    <FormDescription>
-                      Select a category for this transaction
-                    </FormDescription>
+                    <FormMessage />
                   </FormItem>
                 )}
               />
@@ -177,28 +173,27 @@ function CreateTransactionDialog({ trigger, type }: Props) {
                 control={form.control}
                 name="date"
                 render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>Transaction date</FormLabel>
+                  <FormItem className="min-w-0">
+                    <FormLabel>Date <span aria-hidden="true">*</span></FormLabel>
                     <Popover>
                       <PopoverTrigger asChild>
                         <FormControl>
                           <Button
+                            ref={field.ref}
+                            type="button"
                             variant="outline"
+                            aria-label={field.value ? `Date, ${format(field.value, "PP")}` : "Date"}
                             className={cn(
-                              "w-[200px] pl-3 text-left font-normal",
+                              "w-full justify-between px-3 text-left font-normal",
                               !field.value && "text-muted-foreground"
                             )}
                           >
-                            {field.value ? (
-                              format(field.value, "PPP")
-                            ) : (
-                              <span>Pick a date</span>
-                            )}
-                            <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
+                            {field.value ? format(field.value, "PP") : "Pick a date"}
+                            <CalendarIcon aria-hidden="true" className="opacity-70" />
                           </Button>
                         </FormControl>
                       </PopoverTrigger>
-                      <PopoverContent>
+                      <PopoverContent align="start" className="w-auto p-0">
                         <Calendar
                           mode="single"
                           selected={field.value}
@@ -210,32 +205,45 @@ function CreateTransactionDialog({ trigger, type }: Props) {
                         />
                       </PopoverContent>
                     </Popover>
-                    <FormDescription>
-                      Select a date for this transaction
-                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
             </div>
+            <FormField
+              control={form.control}
+              name="description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    Description <span className="font-normal text-muted-foreground">(optional)</span>
+                  </FormLabel>
+                  <FormControl>
+                    <Input {...field} value={field.value ?? ""} className="h-11" autoComplete="off" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter className="flex-row justify-end gap-2 border-t pt-4 sm:space-x-0">
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    form.reset();
+                  }}
+                >
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={isPending} aria-busy={isPending}>
+                {isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
+                {isPending ? `Adding ${type}…` : `Add ${transactionLabel}`}
+              </Button>
+            </DialogFooter>
           </form>
         </Form>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                form.reset();
-              }}
-            >
-              Cancel
-            </Button>
-          </DialogClose>
-          <Button onClick={form.handleSubmit(onSubmit)} disabled={isPending}>
-            {isPending ? <Loader2 className="animate-spin" /> : "Create"}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

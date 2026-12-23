@@ -65,13 +65,13 @@ function CategoryList({ type }: { type: TransactionType }) {
   return (
     <SkeletonWrapper isLoading={categoriesQuery.isLoading}>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+        <CardHeader className="p-4 sm:p-6">
+          <CardTitle className="flex items-center justify-between gap-2 text-base sm:text-2xl">
+            <div className="flex min-w-0 items-center gap-2">
               {type === "expense" ? (
-                <TrendingDown className="h-12 w-12 items-center rounded-lg bg-rose-500/10 p-2 text-rose-500" />
+                <TrendingDown className="size-7 shrink-0 rounded-lg bg-rose-500/10 p-1 sm:size-12 sm:p-2 text-rose-500" />
               ) : (
-                <TrendingUp className="h-12 w-12 items-center rounded-lg bg-emerald-500/10 p-2 text-emerald-500" />
+                <TrendingUp className="size-7 shrink-0 rounded-lg bg-emerald-500/10 p-1 sm:size-12 sm:p-2 text-emerald-500" />
               )}
               <div>
                 {type === "income" ? "Incomes" : "Expenses"} categories
@@ -85,8 +85,8 @@ function CategoryList({ type }: { type: TransactionType }) {
               type={type}
               onSuccessCallback={() => categoriesQuery.refetch()}
               trigger={
-                <Button className="gap-2 text-sm">
-                  <PlusSquare className="h-4 w-4" />
+                <Button className="shrink-0 px-2 sm:px-4">
+                  <PlusSquare aria-hidden="true" className="hidden sm:block" />
                   Create category
                 </Button>
               }

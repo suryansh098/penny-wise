@@ -6,9 +6,8 @@ import { Card } from "@/components/ui/card";
 import { DateToUTCDate, GetFormatterForCurrency } from "@/lib/helpers";
 import { UserSettings } from "@prisma/client";
 import { useQuery } from "@tanstack/react-query";
-import { TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import React, { ReactNode, useCallback, useMemo } from "react";
-import CountUp from "react-countup";
+import { useMemo } from "react";
+import { cn } from "@/lib/utils";
 
 interface Props {
   from: Date;
@@ -35,74 +34,38 @@ function StatsCard({ from, to, userSettings }: Props) {
   const balance = income - expense;
 
   return (
-    <div className="relative flex w-full flex-wrap gap-2 md:flex-nowrap">
-      <SkeletonWrapper isLoading={statsQuery.isFetching}>
-        <StatCard
-          formatter={formatter}
-          value={income}
-          title="Income"
-          icon={
-            <TrendingUp className="h-12 w-12 items-center rounded-lg p-2 text-emerald-500 bg-emerald-400/10" />
-          }
-        />
-      </SkeletonWrapper>
-      <SkeletonWrapper isLoading={statsQuery.isFetching}>
-        <StatCard
-          formatter={formatter}
-          value={expense}
-          title="Expense"
-          icon={
-            <TrendingDown className="h-12 w-12 items-center rounded-lg p-2 text-rose-500 bg-rose-400/10" />
-          }
-        />
-      </SkeletonWrapper>
-      <SkeletonWrapper isLoading={statsQuery.isFetching}>
-        <StatCard
-          formatter={formatter}
-          value={balance}
-          title="Balance"
-          icon={
-            <Wallet className="h-12 w-12 items-center rounded-lg p-2 text-violet-500 bg-violet-400/10" />
-          }
-        />
-      </SkeletonWrapper>
-    </div>
+    <Card className="overflow-hidden">
+      <dl className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <StatCard title="Balance" amount={formatter.format(balance)} isLoading={statsQuery.isFetching} emphasis />
+        <StatCard title="Income" amount={formatter.format(income)} isLoading={statsQuery.isFetching} isIncome />
+        <StatCard title="Expenses" amount={formatter.format(expense)} isLoading={statsQuery.isFetching} />
+      </dl>
+    </Card>
   );
 }
 
 function StatCard({
-  formatter,
-  value,
   title,
-  icon,
+  amount,
+  isLoading,
+  emphasis,
+  isIncome,
 }: {
-  formatter: Intl.NumberFormat;
-  icon: ReactNode;
   title: string;
-  value: number;
+  amount: string;
+  isLoading: boolean;
+  emphasis?: boolean;
+  isIncome?: boolean;
 }) {
-  const formatFn = useCallback(
-    (value: number) => {
-      return formatter.format(value);
-    },
-    [formatter]
-  );
-
   return (
-    <Card className="flex h-24 w-full items-center gap-2 p-4">
-      {icon}
-      <div className="flex flex-col items-start gap-0">
-        <p className="text-muted-foreground">{title}</p>
-        <CountUp
-          preserveValue
-          redraw={false}
-          end={value}
-          decimals={2}
-          formattingFn={formatFn}
-          className="text-2xl"
-        />
-      </div>
-    </Card>
+    <div className={cn("min-w-0 space-y-2 px-4 py-4 sm:p-5", emphasis && "bg-muted")}>
+      <dt className="text-sm font-medium text-muted-foreground">{title}</dt>
+      <dd className={cn("currency text-xl font-medium leading-tight lg:text-2xl", emphasis && "text-2xl font-semibold lg:text-[2rem]", isIncome && "text-income")}>
+        <SkeletonWrapper isLoading={isLoading} fullWidth={false}>
+          <span>{amount}</span>
+        </SkeletonWrapper>
+      </dd>
+    </div>
   );
 }
 

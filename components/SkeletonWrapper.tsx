@@ -14,7 +14,8 @@ function SkeletonWrapper({
   if (!isLoading) return children;
   return (
     <Skeleton className={cn(fullWidth && "w-full")}>
-      <div className="opacity-0">{children}</div>
+      <span role="status" className="sr-only">Loading…</span>
+      <div className="invisible" inert>{children}</div>
     </Skeleton>
   );
 }

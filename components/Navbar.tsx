@@ -1,125 +1,77 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import Logo from "./Logo";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { Button, buttonVariants } from "./ui/button";
+import { Button } from "./ui/button";
 import ThemeSwitcherBtn from "./ThemeSwitcherBtn";
 import { UserButton } from "@clerk/nextjs";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Menu } from "lucide-react";
 
-function Navbar() {
-  return (
-    <>
-      <DesktopNavbar />
-      <MobileNavbar />
-    </>
-  );
-}
-
 const items = [
-  { label: "Dashboard", link: "/" },
+  { label: "Overview", link: "/" },
   { label: "Transactions", link: "/transactions" },
   { label: "Manage", link: "/manage" },
 ];
 
-function MobileNavbar() {
+function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
+  const pathname = usePathname();
 
   return (
-    <div className="block border-separate bg-background md:hidden">
-      <nav className="container mx-auto flex items-center justify-between px-8">
+    <header className="border-b bg-background">
+      <div className="workspace-container flex min-h-16 items-center gap-1 sm:gap-4 md:gap-8">
         <Sheet open={isOpen} onOpenChange={setIsOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon">
-              <Menu />
+            <Button variant="ghost" size="icon" className="-ml-2 md:hidden" aria-label="Open navigation">
+              <Menu aria-hidden="true" />
             </Button>
           </SheetTrigger>
-          <SheetContent className="w-[400px] sm:w-[540px]" side="left">
-            <Logo />
-            <div className="flex flex-col gap-1 pt-4">
-              {items.map((item) => (
-                <NavbarItem
-                  key={item.label}
-                  link={item.link}
-                  label={item.label}
-                  clickCallback={() => setIsOpen((prev) => !prev)}
-                />
+          <SheetContent className="w-[min(20rem,calc(100%-2rem))] p-4" side="left" aria-describedby={undefined}>
+            <SheetTitle className="flex min-h-11 items-center pr-12">Menu</SheetTitle>
+            <nav aria-label="Main navigation" className="mt-4 flex flex-col gap-2">
+              {items.map(({ label, link }) => (
+                <Link
+                  key={link}
+                  href={link}
+                  onClick={() => setIsOpen(false)}
+                  aria-current={pathname === link ? "page" : undefined}
+                  className="flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground"
+                >
+                  {label}
+                </Link>
               ))}
-            </div>
+            </nav>
           </SheetContent>
         </Sheet>
-        <div className="flex h-[80px] min-h-[60px] items-center gap-x-4">
-          <Logo />
-        </div>
-        <div className="flex items-center gap-2">
+        <Logo />
+        <nav aria-label="Main navigation" className="hidden self-stretch md:flex md:gap-1">
+          {items.map(({ label, link }) => (
+            <Link
+              key={link}
+              href={link}
+              aria-current={pathname === link ? "page" : undefined}
+              className={cn(
+                "relative flex items-center px-3 text-sm font-medium text-muted-foreground hover:text-foreground",
+                pathname === link && "text-foreground after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-foreground"
+              )}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <ThemeSwitcherBtn />
-          <UserButton afterSignOutUrl="/sign-in" />
+          <UserButton
+            afterSignOutUrl="/sign-in"
+            appearance={{ elements: { userButtonTrigger: "min-h-11 min-w-11 justify-center" } }}
+          />
         </div>
-      </nav>
-    </div>
-  );
-}
-
-function DesktopNavbar() {
-  return (
-    <div className="hidden md:block border-separate border-b bg-background">
-      <nav className="container mx-auto flex items-center justify-between px-8">
-        <div className="flex h-[80px] min-h-[60px] items-center gap-x-4">
-          <Logo />
-          <div className="flex h-full">
-            {items.map((item) => (
-              <NavbarItem
-                key={item.label}
-                link={item.link}
-                label={item.label}
-              />
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <ThemeSwitcherBtn />
-          <UserButton afterSignOutUrl="/sign-in" />
-        </div>
-      </nav>
-    </div>
-  );
-}
-
-function NavbarItem({
-  link,
-  label,
-  clickCallback,
-}: {
-  link: string;
-  label: string;
-  clickCallback?: () => void;
-}) {
-  const pathname = usePathname();
-  const isActive = pathname === link;
-
-  return (
-    <div className="relative flex items-center">
-      <Link
-        href={link}
-        className={cn(
-          buttonVariants({ variant: "ghost" }),
-          "w-full justify-start text-lg text-muted-foreground hover:text-foreground",
-          isActive && "text-foreground"
-        )}
-        onClick={() => {
-          if (clickCallback) clickCallback();
-        }}
-      >
-        {label}
-      </Link>
-      {isActive && (
-        <div className="absolute -bottom-[2px] left-1/2 hidden h-[2px] w-[80%] -translate-x-1/2 rounded-xl bg-foreground md:block"></div>
-      )}
-    </div>
+      </div>
+    </header>
   );
 }
 

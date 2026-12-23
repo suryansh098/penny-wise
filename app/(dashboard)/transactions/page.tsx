@@ -14,15 +14,12 @@ function TransactionPage() {
   });
 
   return (
-    <>
-      <div className="border-b bg-card">
-        <div className="container mx-auto flex flex-wrap items-center justify-between gap-6 p-8">
-          <div>
-            <h2 className="text-3xl font-bold">Transactions</h2>
-            <p className="text-muted-foreground">
-              View, export, or delete transactions
-            </p>
-          </div>
+    <div className="workspace-container space-y-4 py-8 sm:py-10">
+      <h1 className="page-heading">Transactions</h1>
+      <TransactionTable
+        from={dateRange.from}
+        to={dateRange.to}
+        dateControl={
           <DateRangePicker
             initialDateFrom={dateRange.from}
             initialDateTo={dateRange.to}
@@ -44,12 +41,9 @@ function TransactionPage() {
               setDateRange({ from, to });
             }}
           />
-        </div>
-      </div>
-      <div className="container mx-auto px-8">
-        <TransactionTable from={dateRange.from} to={dateRange.to} />
-      </div>
-    </>
+        }
+      />
+    </div>
   );
 }
 

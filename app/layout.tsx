@@ -9,11 +9,13 @@ const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
   variable: "--font-geist-sans",
   weight: "100 900",
+  display: "swap",
 });
 const geistMono = localFont({
   src: "./fonts/GeistMonoVF.woff",
   variable: "--font-geist-mono",
   weight: "100 900",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -32,15 +34,14 @@ export default function RootLayout({
       <html
         lang="en"
         className="dark"
-        style={{
-          colorScheme: "dark",
-        }}
+        suppressHydrationWarning
       >
         <head>
-          {/* Add an SVG favicon */}
           <link
             rel="icon"
-            href={`data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="goldenrod" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-philippine-peso"><path d="M20 11H4"/><path d="M20 7H4"/><path d="M7 21V4a1 1 0 0 1 1-1h4a1 1 0 0 1 0 12H7"/></svg>`}
+            href={`data:image/svg+xml,${encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><style>@media(prefers-color-scheme:dark){svg{color:white}}</style><path d="M20 11H4M20 7H4M7 21V4a1 1 0 0 1 1-1h4a1 1 0 0 1 0 12H7"/></svg>'
+            )}`}
           />
         </head>
         <body

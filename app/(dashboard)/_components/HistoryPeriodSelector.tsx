@@ -32,7 +32,7 @@ function HistoryPeriodSelector({
   });
 
   return (
-    <div className="flex flex-wrap items-center gap-4">
+    <div className="flex flex-wrap items-center gap-2">
       <SkeletonWrapper
         isLoading={historyPeriodsQuery.isFetching}
         fullWidth={false}
@@ -41,9 +41,9 @@ function HistoryPeriodSelector({
           value={timeframe}
           onValueChange={(value) => setTimeframe(value as TimeFrame)}
         >
-          <TabsList>
-            <TabsTrigger value="year">Year</TabsTrigger>
+          <TabsList aria-label="History timeframe" className="h-11">
             <TabsTrigger value="month">Month</TabsTrigger>
+            <TabsTrigger value="year">Year</TabsTrigger>
           </TabsList>
         </Tabs>
       </SkeletonWrapper>
@@ -90,8 +90,8 @@ function YearSelector({
         });
       }}
     >
-      <SelectTrigger className="w-[180px]">
-        <SelectValue />
+      <SelectTrigger aria-label="History year" className="h-11 w-[5.5rem]">
+        <SelectValue placeholder={period.year.toString()} />
       </SelectTrigger>
       <SelectContent>
         {years.map((year) => (
@@ -121,7 +121,7 @@ function MonthSelector({
         });
       }}
     >
-      <SelectTrigger className="w-[180px]">
+      <SelectTrigger aria-label="History month" className="h-11 w-32">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

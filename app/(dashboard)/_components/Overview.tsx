@@ -16,10 +16,10 @@ function Overview({ userSettings }: { userSettings: UserSettings }) {
   });
 
   return (
-    <>
-      <div className="container mx-auto flex flex-wrap items-end justify-between gap-2 py-6 px-8">
-        <h2 className="text-3xl font-bold">Overview</h2>
-        <div className="flex items-center gap-3">
+    <section aria-labelledby="overview-heading" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="overview-heading" className="section-heading">Overview</h2>
+        <div className="w-full sm:w-auto">
           <DateRangePicker
             initialDateFrom={dateRange.from}
             initialDateTo={dateRange.to}
@@ -43,7 +43,7 @@ function Overview({ userSettings }: { userSettings: UserSettings }) {
           />
         </div>
       </div>
-      <div className="container mx-auto px-8 flex w-full flex-col gap-2">
+      <div className="space-y-4">
         <StatsCard
           userSettings={userSettings}
           from={dateRange.from}
@@ -56,7 +56,7 @@ function Overview({ userSettings }: { userSettings: UserSettings }) {
           to={dateRange.to}
         />
       </div>
-    </>
+    </section>
   );
 }
 

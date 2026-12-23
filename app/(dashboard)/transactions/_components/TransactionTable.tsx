@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { GetTransactionHistoryResponseType } from "@/app/api/transactions-history/route";
 import { DateToUTCDate } from "@/lib/helpers";
 import { useQuery } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import {
   getPaginationRowModel,
   getSortedRowModel,
   SortingState,
+  type Table as TableModel,
   useReactTable,
 } from "@tanstack/react-table";
 import {
@@ -23,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import SkeletonWrapper from "@/components/SkeletonWrapper";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DataTableColumnHeader } from "@/components/datatable/ColumnHeader";
 import { cn } from "@/lib/utils";
 import { DataTableFacetedFilter } from "@/components/datatable/FacetedFilters";
@@ -31,7 +32,7 @@ import { DataTableViewOptions } from "@/components/datatable/ColumnToggle";
 import { DataTablePagination } from "@/components/datatable/Pagination";
 import { download, generateCsv, mkConfig } from "export-to-csv";
 import { Button } from "@/components/ui/button";
-import { DownloadIcon, MoreHorizontal, TrashIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, DownloadIcon, MoreHorizontal, TrashIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,18 +40,22 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import DeleteTransactionDialog from "./DeleteTransactionDialog";
 
 interface Props {
   from: Date;
   to: Date;
+  dateControl: ReactNode;
 }
 
 type TransactionHistoryRow = GetTransactionHistoryResponseType[0];
 
-// eslint-disable-next-line
-const emptyData: any[] = [];
+const emptyData: TransactionHistoryRow[] = [];
 
 const columns: ColumnDef<TransactionHistoryRow>[] = [
   {
@@ -59,9 +64,9 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
       <DataTableColumnHeader column={column} title="Category" />
     ),
     cell: ({ row }) => (
-      <div className="flex gap-2 capitalize">
-        {row.original.categoryIcon}
-        <div className="capitalize">{row.original.category}</div>
+      <div className="flex min-w-0 items-baseline gap-2 font-medium">
+        <span aria-hidden="true" className="shrink-0">{row.original.categoryIcon}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{row.original.category}</span>
       </div>
     ),
   },
@@ -71,7 +76,7 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
       <DataTableColumnHeader column={column} title="Description" />
     ),
     cell: ({ row }) => (
-      <div className="capitalize">{row.original.description}</div>
+      <div className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{row.original.description || "—"}</div>
     ),
   },
   {
@@ -85,7 +90,7 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
         month: "2-digit",
         day: "2-digit",
       });
-      return <div className="text-muted-foreground">{formattedDate}</div>;
+      return <time dateTime={date.toISOString()} className="text-muted-foreground">{formattedDate}</time>;
     },
   },
   {
@@ -96,10 +101,8 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
     cell: ({ row }) => (
       <div
         className={cn(
-          "capitalize rounded-lg text-center p-2",
-          row.original.type === "income" &&
-            "bg-emerald-500/10 text-emerald-500",
-          row.original.type === "expense" && "bg-rose-500/10 text-rose-500"
+          "inline-flex rounded-md px-2 py-0.5 text-xs font-medium capitalize",
+          row.original.type === "income" ? "text-income" : "bg-muted text-muted-foreground"
         )}
       >
         {row.original.type}
@@ -109,10 +112,10 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
   {
     accessorKey: "amount",
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Amount" />
+      <DataTableColumnHeader column={column} title="Amount" className="justify-end" />
     ),
     cell: ({ row }) => (
-      <p className="text-md rounded-lg bg-gray-400/5 p-2 text-center font-medium">
+      <p className="currency text-right font-medium">
         {row.original.formattedAmount}
       </p>
     ),
@@ -130,7 +133,7 @@ const csvConfig = mkConfig({
   useKeysAsHeaders: true,
 });
 
-function TransactionTable({ from, to }: Props) {
+function TransactionTable({ from, to, dateControl }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
 
@@ -178,33 +181,33 @@ function TransactionTable({ from, to }: Props) {
     return Array.from(uniqueCategories);
   }, [transactionQuery.data]);
 
+  const visibleColumns = table.getVisibleLeafColumns();
+  const rows = table.getRowModel().rows;
+
   return (
-    <div className="w-full">
-      <div className="flex flex-wrap items-center justify-between gap-2 py-4">
-        <div className="flex gap-2">
-          {table.getColumn("category") && (
-            <DataTableFacetedFilter
-              title="Category"
-              column={table.getColumn("category")}
-              options={categoriesOptions}
-            />
-          )}
-          {table.getColumn("type") && (
-            <DataTableFacetedFilter
-              title="Type"
-              column={table.getColumn("type")}
-              options={[
-                { label: "Income", value: "income" },
-                { label: "Expense", value: "expense" },
-              ]}
-            />
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
+    <div className="space-y-4">
+      <div aria-label="Transaction filters and actions" role="group" className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-auto">{dateControl}</div>
+        <DataTableFacetedFilter
+          title="Category"
+          column={table.getColumn("category")}
+          options={categoriesOptions}
+        />
+        <DataTableFacetedFilter
+          title="Type"
+          column={table.getColumn("type")}
+          options={[
+            { label: "Income", value: "income" },
+            { label: "Expense", value: "expense" },
+          ]}
+        />
+        <MobileSortMenu table={table} />
+        <div className="flex flex-wrap gap-2 lg:ml-auto">
+          <DataTableViewOptions table={table} />
           <Button
             variant="outline"
             size="sm"
-            className="ml-auto h-8 lg:flex"
+            disabled={transactionQuery.isLoading || table.getFilteredRowModel().rows.length === 0}
             onClick={() => {
               const data = table.getFilteredRowModel().rows.map((row) => ({
                 category: row.original.category,
@@ -218,71 +221,150 @@ function TransactionTable({ from, to }: Props) {
               handleExportCsv(data);
             }}
           >
-            <DownloadIcon className="mr-2 h-4 w-4" />
+            <DownloadIcon aria-hidden="true" />
             Export CSV
           </Button>
-          <DataTableViewOptions table={table} />
         </div>
       </div>
-      <SkeletonWrapper isLoading={transactionQuery.isLoading}>
-        <div className="rounded-md border mb-5">
-          <Table>
-            <TableHeader>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <TableRow key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => {
-                    return (
-                      <TableHead key={header.id}>
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )}
-                      </TableHead>
-                    );
-                  })}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows?.length ? (
-                table.getRowModel().rows.map((row) => (
-                  <TableRow
-                    key={row.id}
-                    data-state={row.getIsSelected() && "selected"}
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext()
-                        )}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell
-                    colSpan={columns.length}
-                    className="h-24 text-center"
-                  >
-                    No results.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+      {transactionQuery.isLoading ? (
+        <div role="status" className="space-y-3 rounded-lg border p-4">
+          <span className="sr-only">Loading transactions…</span>
+          {[1, 2, 3].map((row) => <Skeleton key={row} className="h-12 w-full" />)}
         </div>
-        <DataTablePagination table={table} />
-      </SkeletonWrapper>
+      ) : (
+        <>
+          <div className="rounded-lg border">
+            <Table aria-label="Transactions" role="table" className="block table-fixed lg:table">
+              <TableHeader role="rowgroup" className="sr-only bg-muted lg:not-sr-only">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id} role="row" className="hover:bg-muted">
+                    {headerGroup.headers.map((header) => {
+                      const sort = header.column.getIsSorted();
+                      return (
+                        <TableHead
+                          key={header.id}
+                          role="columnheader"
+                          scope="col"
+                          aria-sort={sort === "asc" ? "ascending" : sort === "desc" ? "descending" : undefined}
+                          className={cn(
+                            "h-11 px-3",
+                            header.id === "date" && "w-28",
+                            header.id === "type" && "w-24",
+                            header.id === "actions" && "w-16"
+                          )}
+                        >
+                          <span className="lg:hidden">{columnLabels[header.id]}</span>
+                          <div className="hidden lg:block">
+                            {header.id === "actions" ? <span className="sr-only">Actions</span> :
+                              flexRender(header.column.columnDef.header, header.getContext())}
+                          </div>
+                        </TableHead>
+                      );
+                    })}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody role="rowgroup" className="block lg:table-row-group">
+                {rows.length > 0 ? (
+                  rows.map((row) => (
+                    <TableRow
+                      key={row.id}
+                      role="row"
+                      data-state={row.getIsSelected() && "selected"}
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(44px,42%)] items-start gap-x-3 gap-y-1.5 px-3 py-3 lg:table-row"
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          role="cell"
+                          className={cn(
+                            "min-w-0 p-0 lg:px-3 lg:py-2.5",
+                            mobileCellClasses[cell.column.id],
+                            cell.column.id === "description" && !row.original.description && "sr-only lg:not-sr-only"
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow role="row" className="block hover:bg-transparent lg:table-row">
+                    <TableCell role="cell" colSpan={visibleColumns.length} className="block py-12 text-center lg:table-cell">
+                      <p className="font-medium">No transactions found</p>
+                      <p className="mt-1 text-muted-foreground">Choose a different date range or adjust the filters.</p>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          <DataTablePagination table={table} />
+        </>
+      )}
     </div>
+  );
+}
+
+const columnLabels: Record<string, string> = {
+  category: "Category",
+  description: "Description",
+  date: "Date",
+  type: "Type",
+  amount: "Amount",
+  actions: "Actions",
+};
+
+const mobileCellClasses: Record<string, string> = {
+  category: "col-start-1 row-start-1 self-center",
+  description: "col-start-1 text-xs lg:text-sm",
+  date: "col-start-1 text-xs lg:text-sm",
+  type: "col-start-1",
+  amount: "col-start-2 row-start-1 self-center",
+  actions: "col-start-2 row-start-2 justify-self-end text-right",
+};
+
+function MobileSortMenu({ table }: { table: TableModel<TransactionHistoryRow> }) {
+  const sortableColumns = table.getVisibleLeafColumns().filter(
+    (column) => column.getCanSort() && column.id !== "date"
+  );
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="lg:hidden" disabled={!sortableColumns.length}>
+          <ArrowUpDown aria-hidden="true" />
+          Sort
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+        {sortableColumns.map((column) => {
+          const direction = column.getIsSorted();
+          return (
+            <DropdownMenuSub key={column.id}>
+              <DropdownMenuSubTrigger>
+                {columnLabels[column.id]}
+                {direction === "asc" && <ArrowUp aria-label="Ascending" className="size-3.5" />}
+                {direction === "desc" && <ArrowDown aria-label="Descending" className="size-3.5" />}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuSubContent>
+                  <DropdownMenuItem onSelect={() => column.toggleSorting(false)}>Ascending</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => column.toggleSorting(true)}>Descending</DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuPortal>
+            </DropdownMenuSub>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
 function RowActions({ transaction }: { transaction: TransactionHistoryRow }) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const actionTrigger = useRef<HTMLButtonElement>(null);
 
   return (
     <>
@@ -290,12 +372,15 @@ function RowActions({ transaction }: { transaction: TransactionHistoryRow }) {
         open={showDeleteDialog}
         setOpen={setShowDeleteDialog}
         transactionId={transaction.id}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          actionTrigger.current?.focus();
+        }}
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-8 w-8 p-0">
-            <span className="sr-only">Open menu</span>
-            <MoreHorizontal className="h-4 w-4" />
+          <Button ref={actionTrigger} variant="ghost" size="icon" className="lg:size-9" aria-label="Transaction actions">
+            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -307,7 +392,7 @@ function RowActions({ transaction }: { transaction: TransactionHistoryRow }) {
               setShowDeleteDialog((prev) => !prev);
             }}
           >
-            <TrashIcon className="h-4 w-4 text-muted-foreground" /> Delete
+            <TrashIcon aria-hidden="true" className="h-4 w-4 text-muted-foreground" /> Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

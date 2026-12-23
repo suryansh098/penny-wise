@@ -26,10 +26,10 @@ export function DataTableViewOptions<TData>({
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto hidden h-8 lg:flex"
+          aria-label="Choose visible columns"
         >
-          <Settings2 />
-          View
+          <Settings2 aria-hidden="true" />
+          Columns
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[150px]">

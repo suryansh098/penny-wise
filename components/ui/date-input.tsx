@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 
 interface DateInputProps {
+  label: string;
   value?: Date;
   onChange: (date: Date) => void;
 }
@@ -11,7 +12,7 @@ interface DateParts {
   year: number;
 }
 
-const DateInput: React.FC<DateInputProps> = ({ value, onChange }) => {
+const DateInput: React.FC<DateInputProps> = ({ label, value, onChange }) => {
   const [date, setDate] = React.useState<DateParts>(() => {
     const d = value ? new Date(value) : new Date();
     return {
@@ -199,10 +200,13 @@ const DateInput: React.FC<DateInputProps> = ({ value, onChange }) => {
     };
 
   return (
-    <div className="flex border rounded-lg items-center text-sm px-1">
+    <div role="group" aria-label={label} className="flex min-h-11 items-center rounded-md border border-input px-1 text-sm md:min-h-9">
       <input
         type="text"
         ref={monthRef}
+        aria-label={`${label} month`}
+        inputMode="numeric"
+        autoComplete="off"
         max={12}
         maxLength={2}
         value={date.month.toString()}
@@ -214,13 +218,16 @@ const DateInput: React.FC<DateInputProps> = ({ value, onChange }) => {
           }
         }}
         onBlur={handleBlur("month")}
-        className="p-0 outline-none w-6 border-none text-center bg-transparent"
+        className="rounded-sm p-0 w-6 border-none text-center bg-transparent"
         placeholder="M"
       />
-      <span className="opacity-20 -mx-px">/</span>
+      <span aria-hidden="true" className="-mx-px text-muted-foreground">/</span>
       <input
         type="text"
         ref={dayRef}
+        aria-label={`${label} day`}
+        inputMode="numeric"
+        autoComplete="off"
         max={31}
         maxLength={2}
         value={date.day.toString()}
@@ -232,13 +239,16 @@ const DateInput: React.FC<DateInputProps> = ({ value, onChange }) => {
           }
         }}
         onBlur={handleBlur("day")}
-        className="p-0 outline-none w-7 border-none text-center bg-transparent"
+        className="rounded-sm p-0 w-7 border-none text-center bg-transparent"
         placeholder="D"
       />
-      <span className="opacity-20 -mx-px">/</span>
+      <span aria-hidden="true" className="-mx-px text-muted-foreground">/</span>
       <input
         type="text"
         ref={yearRef}
+        aria-label={`${label} year`}
+        inputMode="numeric"
+        autoComplete="off"
         max={9999}
         maxLength={4}
         value={date.year.toString()}
@@ -250,7 +260,7 @@ const DateInput: React.FC<DateInputProps> = ({ value, onChange }) => {
           }
         }}
         onBlur={handleBlur("year")}
-        className="p-0 outline-none w-12 border-none text-center bg-transparent"
+        className="rounded-sm p-0 w-12 border-none text-center bg-transparent"
         placeholder="YYYY"
       />
     </div>
