@@ -48,6 +48,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import DeleteTransactionDialog from "./DeleteTransactionDialog";
+import ImportStatementDialog from "./ImportStatementDialog";
 
 interface Props {
   from: string;
@@ -204,6 +205,7 @@ function TransactionTable({ from, to, dateControl }: Props) {
             <DownloadIcon aria-hidden="true" />
             Export CSV
           </Button>
+          <ImportStatementDialog />
         </div>
       </div>
       {transactionQuery.isLoading ? (
