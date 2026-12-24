@@ -1,6 +1,9 @@
 "use client";
 
 import CurrencyComboBox from "@/components/CurrencyComboBox";
+import QueryError from "@/components/QueryError";
+import { UpdateUserCurrency } from "@/app/wizard/_actions/userSettings";
+import { fetchJson, invalidateFinancialQueries } from "@/lib/queries";
 import SkeletonWrapper from "@/components/SkeletonWrapper";
 import {
   Card,
@@ -10,13 +13,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { TransactionType } from "@/lib/types";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusSquare, TrashIcon, TrendingDown, TrendingUp } from "lucide-react";
 import CreateCategoryDialog from "../_components/CreateCategoryDialog";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { Category } from "@prisma/client";
+import { Category, UserSettings } from "@prisma/client";
+import Link from "next/link";
+import { toast } from "sonner";
 import DeleteCategoryDialog from "../_components/DeleteCategoryDialog";
 
 function ManagePage() {
@@ -39,11 +44,11 @@ function ManagePage() {
           <CardHeader>
             <CardTitle>Currency</CardTitle>
             <CardDescription>
-              Set your default currency for transactions
+              You can change your currency until you record your first transaction.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <CurrencyComboBox />
+            <AccountCurrency />
           </CardContent>
         </Card>
         <CategoryList type="income" />
@@ -53,11 +58,48 @@ function ManagePage() {
   );
 }
 
+function AccountCurrency() {
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["userSettings"],
+    queryFn: ({ signal }) => fetchJson<UserSettings | null>("/api/user-settings", signal),
+  });
+  const save = useMutation({
+    mutationFn: UpdateUserCurrency,
+    onSuccess: (result) => {
+      if (result.error) {
+        toast.error(result.error, { id: "update-currency" });
+      } else {
+        client.setQueryData(["userSettings"], result.settings);
+        toast.success("Currency updated", { id: "update-currency" });
+      }
+      return invalidateFinancialQueries(client);
+    },
+    onError: () => toast.error("Could not update currency. Try again.", { id: "update-currency" }),
+  });
+
+  if (settings.isError) return <QueryError message="Could not load currency." retry={settings.refetch} />;
+  if (settings.isSuccess && !settings.data) return <Link href="/wizard" className="underline">Set up your currency</Link>;
+  if (settings.data?.currencyLocked) return <p className="text-sm">{settings.data.currency} · Locked after your first transaction</p>;
+
+  return (
+    <SkeletonWrapper isLoading={settings.isPending}>
+      <CurrencyComboBox
+        value={settings.data?.currency ?? ""}
+        disabled={settings.isPending || save.isPending}
+        onChange={(currency) => {
+          toast.loading("Updating currency…", { id: "update-currency" });
+          save.mutate(currency);
+        }}
+      />
+    </SkeletonWrapper>
+  );
+}
+
 function CategoryList({ type }: { type: TransactionType }) {
   const categoriesQuery = useQuery({
     queryKey: ["categories", type],
-    queryFn: () =>
-      fetch(`/api/categories?type=${type}`).then((res) => res.json()),
+    queryFn: ({ signal }) => fetchJson<Category[]>(`/api/categories?type=${type}`, signal),
   });
 
   const dataAvailable = categoriesQuery.data && categoriesQuery.data.length > 0;
@@ -65,13 +107,13 @@ function CategoryList({ type }: { type: TransactionType }) {
   return (
     <SkeletonWrapper isLoading={categoriesQuery.isLoading}>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+        <CardHeader className="p-4 sm:p-6">
+          <CardTitle className="flex items-center justify-between gap-2 text-base sm:text-2xl">
+            <div className="flex min-w-0 items-center gap-2">
               {type === "expense" ? (
-                <TrendingDown className="h-12 w-12 items-center rounded-lg bg-rose-500/10 p-2 text-rose-500" />
+                <TrendingDown className="size-7 shrink-0 rounded-lg bg-expense-tint p-1 text-expense sm:size-12 sm:p-2" />
               ) : (
-                <TrendingUp className="h-12 w-12 items-center rounded-lg bg-emerald-500/10 p-2 text-emerald-500" />
+                <TrendingUp className="size-7 shrink-0 rounded-lg bg-income/10 p-1 text-income sm:size-12 sm:p-2" />
               )}
               <div>
                 {type === "income" ? "Incomes" : "Expenses"} categories
@@ -83,10 +125,9 @@ function CategoryList({ type }: { type: TransactionType }) {
 
             <CreateCategoryDialog
               type={type}
-              onSuccessCallback={() => categoriesQuery.refetch()}
               trigger={
-                <Button className="gap-2 text-sm">
-                  <PlusSquare className="h-4 w-4" />
+                <Button className="shrink-0 px-2 sm:px-4">
+                  <PlusSquare aria-hidden="true" className="hidden sm:block" />
                   Create category
                 </Button>
               }
@@ -94,14 +135,15 @@ function CategoryList({ type }: { type: TransactionType }) {
           </CardTitle>
         </CardHeader>
         <Separator />
-        {!dataAvailable && (
+        {categoriesQuery.isError && <QueryError message="Could not load categories." retry={categoriesQuery.refetch} />}
+        {!categoriesQuery.isError && !dataAvailable && (
           <div className="flex h-40 w-full flex-col items-center justify-center">
             <p>
               No{" "}
               <span
                 className={cn(
                   "m-1",
-                  type === "income" ? "text-emerald-500" : "text-rose-500"
+                  type === "income" ? "text-income" : "text-expense"
                 )}
               >
                 {type}

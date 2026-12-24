@@ -15,8 +15,9 @@ datasource db {
 }
 
 model UserSettings {
-  userId   String @id
-  currency String
+  userId         String  @id
+  currency       String
+  currencyLocked Boolean @default(false)
 }
 
 model Category {
@@ -34,7 +35,7 @@ model Transaction {
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now())
 
-  amount      Float
+  amount      Decimal  @db.Decimal(14, 2)
   description String
   date        DateTime
   userId      String
@@ -42,6 +43,8 @@ model Transaction {
 
   category     String
   categoryIcon String
+
+  @@index([userId, date])
 }
 
 model MonthHistory {
@@ -49,8 +52,8 @@ model MonthHistory {
   day     Int
   month   Int
   year    Int
-  income  Float
-  expense Float
+  income  Decimal @db.Decimal(20, 2)
+  expense Decimal @db.Decimal(20, 2)
 
   @@id([day, month, year, userId])
 }
@@ -59,8 +62,8 @@ model YearHistory {
   userId  String
   month   Int
   year    Int
-  income  Float
-  expense Float
+  income  Decimal @db.Decimal(20, 2)
+  expense Decimal @db.Decimal(20, 2)
 
   @@id([month, year, userId])
 }

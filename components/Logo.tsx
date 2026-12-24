@@ -4,11 +4,9 @@ import React from "react";
 
 function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2">
-      <PhilippinePeso className="stroke h-7 w-7 md:h-11 md:w-11 stroke-amber-500 stroke-[1.5]" />
-      <p className="bg-gradient-to-r from-amber-400 to-orange-500 bg-clip-text text-xl md:text-3xl font-bold leading-tight tracking-tight text-transparent font-logo">
-        PennyWise
-      </p>
+    <Link href="/" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md font-semibold tracking-tight hover:text-muted-foreground" translate="no">
+      <PhilippinePeso aria-hidden="true" className="size-5" strokeWidth={1.75} />
+      PennyWise
     </Link>
   );
 }

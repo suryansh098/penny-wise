@@ -3,10 +3,11 @@
 import prisma from "@/lib/prisma";
 import {
   CreateCategorySchema,
-  CreateCategorySchemaType,
+  type CreateCategorySchemaType,
   DeleteCategorySchema,
-  DeleteCategorySchemaType,
+  type DeleteCategorySchemaType,
 } from "@/schema/category";
+import { Prisma } from "@prisma/client";
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
@@ -23,14 +24,15 @@ export async function CreateCategory(form: CreateCategorySchemaType) {
 
   const { name, type, icon } = parsedBody.data;
 
-  return await prisma.category.create({
-    data: {
-      userId: user.id,
-      name,
-      icon,
-      type,
-    },
-  });
+  try {
+    const category = await prisma.category.create({ data: { userId: user.id, name, icon, type } });
+    return { category };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return { error: "A category with this name already exists." };
+    }
+    throw error;
+  }
 }
 
 export async function DeleteCategory(form: DeleteCategorySchemaType) {

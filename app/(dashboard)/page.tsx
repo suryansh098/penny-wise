@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import prisma from "@/lib/prisma";
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
-import React from "react";
+import { Plus } from "lucide-react";
 import CreateTransactionDialog from "./_components/CreateTransactionDialog";
 import Overview from "./_components/Overview";
 import History from "./_components/History";
@@ -24,40 +24,30 @@ async function page() {
   }
 
   return (
-    <div className="h-full bg-background">
-      <div className="border-b bg-card">
-        <div className="container mx-auto flex flex-wrap items-center justify-between gap-6 p-8">
-          <div>
-            <h2 className="text-3xl font-bold">Hello, {user.firstName}! 👋</h2>
-            <p className="text-muted-foreground">
-              Let&apos;s start tracking your monthly incomes and expenses
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <CreateTransactionDialog
-              trigger={
-                <Button
-                  variant="outline"
-                  className="border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white"
-                >
-                  New Income 🤑
-                </Button>
-              }
-              type="income"
-            />
-            <CreateTransactionDialog
-              trigger={
-                <Button
-                  variant="outline"
-                  className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 hover:text-white"
-                >
-                  New Expense 😤
-                </Button>
-              }
-              type="expense"
-            />
-          </div>
+    <div className="workspace-container space-y-8 py-8 sm:space-y-10 sm:py-10">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="page-heading">Dashboard</h1>
+        <div className="flex flex-wrap gap-2">
+          <CreateTransactionDialog
+            trigger={
+              <Button variant="outline">
+                <Plus aria-hidden="true" />
+                Income
+              </Button>
+            }
+            type="income"
+            currency={userSettings.currency}
+          />
+          <CreateTransactionDialog
+            trigger={
+              <Button>
+                <Plus aria-hidden="true" />
+                Expense
+              </Button>
+            }
+            type="expense"
+            currency={userSettings.currency}
+          />
         </div>
       </div>
       <Overview userSettings={userSettings} />

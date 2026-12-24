@@ -1,179 +1,91 @@
 "use server";
 
-import { DateToUTCDate } from "@/lib/helpers";
 import prisma from "@/lib/prisma";
-import {
-  CreateTransactionSchema,
-  CreateTransactionSchemaType,
-} from "@/schema/transaction";
+import { transactionSchema, type CreateTransactionSchemaType } from "@/schema/transaction";
 import { currentUser } from "@clerk/nextjs/server";
+import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 
-export async function CreateTransaction(form: CreateTransactionSchemaType) {
-  const parsedBody = CreateTransactionSchema.safeParse(form);
-  if (!parsedBody.success) {
-    throw new Error(parsedBody.error.message);
-  }
+export async function CreateTransaction(form: CreateTransactionSchemaType, currency: string) {
+  const parsed = transactionSchema(currency).safeParse(form);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const user = await currentUser();
-  if (!user) {
-    redirect("/sign-in");
-  }
+  if (!user) redirect("/sign-in");
 
-  const { amount, category, description, type } = parsedBody.data;
-  const date = DateToUTCDate(parsedBody.data.date);
+  const userId = user.id;
+  const { amount, category, description, type } = parsed.data;
+  const date = new Date(parsed.data.date);
+  const day = date.getUTCDate();
+  const month = date.getUTCMonth();
+  const year = date.getUTCFullYear();
 
-  const categoryRow = await prisma.category.findFirst({
-    where: {
-      userId: user.id,
-      name: category,
-    },
-  });
-  if (!categoryRow) {
-    throw new Error("Category not found");
-  }
+  return prisma.$transaction(async (tx) => {
+    // Serialize the first transaction with any concurrent currency change.
+    const [settings] = await tx.$queryRaw<{ currency: string; currencyLocked: boolean }[]>`
+      SELECT "currency", "currencyLocked" FROM "UserSettings" WHERE "userId" = ${userId} FOR UPDATE
+    `;
+    if (!settings) return { error: "Finish setting up your currency first." };
+    if (settings.currency !== currency) {
+      return { error: "Your currency changed. Refresh the dashboard and try again." };
+    }
 
-  // NOTE: don't get confused between $transaction ( prisma ) and prisma.transaction ( table )
+    const categoryRow = await tx.category.findUnique({
+      where: { name_userId_type: { name: category, userId, type } },
+    });
+    if (!categoryRow) return { error: "Choose an existing category for this transaction type." };
 
-  await prisma.$transaction([
-    // create user transaction
-    prisma.transaction.create({
+    const period = { userId, year, month };
+    const totals = { income: type === "income" ? amount : 0, expense: type === "expense" ? amount : 0 };
+    await tx.transaction.create({
       data: {
-        userId: user.id,
-        amount,
-        date,
-        description: description || "",
-        type,
-        category: categoryRow.name,
-        categoryIcon: categoryRow.icon,
+        userId, amount, date, type, description: description ?? "",
+        category: categoryRow.name, categoryIcon: categoryRow.icon,
       },
-    }),
-    // update month aggregate table
-    prisma.monthHistory.upsert({
-      where: {
-        day_month_year_userId: {
-          userId: user.id,
-          day: date.getUTCDate(),
-          month: date.getUTCMonth(),
-          year: date.getUTCFullYear(),
-        },
-      },
-      create: {
-        userId: user.id,
-        day: date.getUTCDate(),
-        month: date.getUTCMonth(),
-        year: date.getUTCFullYear(),
-        expense: type === "expense" ? amount : 0,
-        income: type === "income" ? amount : 0,
-      },
-      update: {
-        expense: {
-          increment: type === "expense" ? amount : 0,
-        },
-        income: {
-          increment: type === "income" ? amount : 0,
-        },
-      },
-    }),
-    // update year aggregate table
-    prisma.yearHistory.upsert({
-      where: {
-        month_year_userId: {
-          userId: user.id,
-          month: date.getUTCMonth(),
-          year: date.getUTCFullYear(),
-        },
-      },
-      create: {
-        userId: user.id,
-        month: date.getUTCMonth(),
-        year: date.getUTCFullYear(),
-        expense: type === "expense" ? amount : 0,
-        income: type === "income" ? amount : 0,
-      },
-      update: {
-        expense: {
-          increment: type === "expense" ? amount : 0,
-        },
-        income: {
-          increment: type === "income" ? amount : 0,
-        },
-      },
-    }),
-  ]);
+    });
+    await tx.monthHistory.upsert({
+      where: { day_month_year_userId: { ...period, day } },
+      create: { ...period, day, ...totals },
+      update: { [type]: { increment: amount } },
+    });
+    await tx.yearHistory.upsert({
+      where: { month_year_userId: period },
+      create: { ...period, ...totals },
+      update: { [type]: { increment: amount } },
+    });
+    if (!settings.currencyLocked) {
+      await tx.userSettings.update({ where: { userId }, data: { currencyLocked: true } });
+    }
+    return { success: true };
+  });
 }
 
 export async function DeleteTransaction(id: string) {
   const user = await currentUser();
-  if (!user) {
-    redirect("/sign-in");
-  }
+  if (!user) redirect("/sign-in");
 
-  const transaction = await prisma.transaction.findUnique({
-    where: {
-      userId: user.id,
-      id,
-    },
+  if (typeof id !== "string" || !id) return { error: "Transaction not found." };
+
+  const userId = user.id;
+  return prisma.$transaction(async (tx) => {
+    const transaction = await tx.transaction.delete({ where: { id, userId } }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return null;
+      throw error;
+    });
+    if (!transaction) return { error: "Transaction not found." };
+
+    const { date, amount, type } = transaction;
+    if (type !== "expense" && type !== "income") throw new Error("Invalid stored transaction type");
+
+    const period = { userId, year: date.getUTCFullYear(), month: date.getUTCMonth() };
+    await tx.monthHistory.update({
+      where: { day_month_year_userId: { ...period, day: date.getUTCDate() } },
+      data: { [type]: { decrement: amount } },
+    });
+    await tx.yearHistory.update({
+      where: { month_year_userId: period },
+      data: { [type]: { decrement: amount } },
+    });
+    return { success: true };
   });
-
-  if (!transaction) {
-    throw new Error("Bad request");
-  }
-
-  await prisma.$transaction([
-    // delete transaction from db
-    prisma.transaction.delete({
-      where: {
-        id,
-        userId: user.id,
-      },
-    }),
-
-    // update month history
-    prisma.monthHistory.update({
-      where: {
-        day_month_year_userId: {
-          userId: user.id,
-          day: transaction.date.getUTCDate(),
-          month: transaction.date.getUTCMonth(),
-          year: transaction.date.getUTCFullYear(),
-        },
-      },
-      data: {
-        ...(transaction.type === "expense" && {
-          expense: {
-            decrement: transaction.amount,
-          },
-        }),
-        ...(transaction.type === "income" && {
-          income: {
-            decrement: transaction.amount,
-          },
-        }),
-      },
-    }),
-
-    // update year history
-    prisma.yearHistory.update({
-      where: {
-        month_year_userId: {
-          userId: user.id,
-          month: transaction.date.getUTCMonth(),
-          year: transaction.date.getUTCFullYear(),
-        },
-      },
-      data: {
-        ...(transaction.type === "expense" && {
-          expense: {
-            decrement: transaction.amount,
-          },
-        }),
-        ...(transaction.type === "income" && {
-          income: {
-            decrement: transaction.amount,
-          },
-        }),
-      },
-    }),
-  ]);
 }

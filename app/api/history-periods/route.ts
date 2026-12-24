@@ -2,8 +2,7 @@ import prisma from "@/lib/prisma";
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function GET(request: Request) {
+export async function GET() {
   const user = await currentUser();
   if (!user) {
     redirect("/sign-in");
@@ -21,6 +20,7 @@ async function getHistoryPeriods(userId: string) {
   const result = await prisma.monthHistory.findMany({
     where: {
       userId,
+      OR: [{ income: { not: 0 } }, { expense: { not: 0 } }],
     },
     select: {
       year: true,
@@ -35,7 +35,6 @@ async function getHistoryPeriods(userId: string) {
 
   const years = result.map((el) => el.year);
   if (years.length === 0) {
-    // return current year
     return [new Date().getFullYear()];
   }
 

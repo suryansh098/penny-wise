@@ -1,162 +1,76 @@
+import { MAX_YEAR, MIN_YEAR } from "@/lib/dates";
+import { balanceText, decimalText } from "@/lib/money";
 import prisma from "@/lib/prisma";
-import { Period, TimeFrame } from "@/lib/types";
 import { currentUser } from "@clerk/nextjs/server";
+import { Prisma } from "@prisma/client";
 import { getDaysInMonth } from "date-fns";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-const getHistoryDataSchema = z.object({
+const periodSchema = z.object({
   timeframe: z.enum(["month", "year"]),
-  month: z.coerce.number().min(0).max(11).default(0),
-  year: z.coerce.number().min(2000).max(3000),
+  month: z.string().regex(/^(?:[0-9]|1[01])$/).transform(Number),
+  year: z.string().regex(/^\d{4}$/).transform(Number).pipe(z.number().min(MIN_YEAR).max(MAX_YEAR)),
 });
 
 export async function GET(request: Request) {
   const user = await currentUser();
-  if (!user) {
-    redirect("/sign-in");
-  }
+  if (!user) redirect("/sign-in");
 
   const { searchParams } = new URL(request.url);
-  const timeframe = searchParams.get("timeframe");
-  const year = searchParams.get("year");
-  const month = searchParams.get("month");
-
-  const queryParams = getHistoryDataSchema.safeParse({
-    timeframe,
-    month,
-    year,
+  const timeframeParam = searchParams.get("timeframe");
+  const period = periodSchema.safeParse({
+    timeframe: timeframeParam,
+    year: searchParams.get("year"),
+    month: searchParams.get("month") ?? (timeframeParam === "year" ? "0" : null),
   });
-
-  if (!queryParams.success) {
-    return Response.json(queryParams.error.message, {
-      status: 400,
-    });
+  if (!period.success) {
+    return Response.json({ error: "Invalid history period." }, { status: 400 });
   }
 
-  const data = await getHistoryData(user.id, queryParams.data.timeframe, {
-    month: queryParams.data.month,
-    year: queryParams.data.year,
-  });
-
+  const { timeframe, year, month } = period.data;
+  const data = timeframe === "year"
+    ? await getYearHistoryData(user.id, year)
+    : await getMonthHistoryData(user.id, year, month);
   return Response.json(data);
 }
 
-export type GetHistoryDataResponseType = Awaited<
-  ReturnType<typeof getHistoryData>
->;
+const amountFields = { income: true, expense: true } as const;
+const nonZero = [{ income: { not: 0 } }, { expense: { not: 0 } }];
+const zero = new Prisma.Decimal(0);
 
-async function getHistoryData(
-  userId: string,
-  timeframe: TimeFrame,
-  period: Period
-) {
-  switch (timeframe) {
-    case "year":
-      return await getYearHistoryData(userId, period.year);
-    case "month":
-      return await getMonthHistoryData(userId, period.year, period.month);
-  }
-}
-
-interface HistoryData {
-  expense: number;
-  income: number;
-  year: number;
-  month: number;
-  day?: number;
+function amounts(row?: { income: Prisma.Decimal; expense: Prisma.Decimal }) {
+  const income = row?.income ?? zero;
+  const expense = row?.expense ?? zero;
+  return {
+    income: decimalText(income),
+    expense: decimalText(expense),
+    balance: balanceText(income, expense),
+  };
 }
 
 async function getYearHistoryData(userId: string, year: number) {
-  const result = await prisma.yearHistory.groupBy({
-    by: ["month"],
-    where: {
-      userId,
-      year,
-    },
-    _sum: {
-      expense: true,
-      income: true,
-    },
-    orderBy: [
-      {
-        month: "asc",
-      },
-    ],
+  const records = await prisma.yearHistory.findMany({
+    where: { userId, year, OR: nonZero },
+    select: { month: true, ...amountFields },
   });
-
-  if (!result || result.length === 0) return [];
-
-  const history: HistoryData[] = [];
-
-  for (let i = 0; i < 12; i++) {
-    let expense = 0;
-    let income = 0;
-
-    const month = result.find((row) => row.month === i);
-
-    if (month) {
-      expense = month._sum.expense || 0;
-      income = month._sum.income || 0;
-    }
-
-    history.push({
-      year,
-      month: i,
-      expense,
-      income,
-    });
-  }
-
-  return history;
+  if (!records.length) return [];
+  return Array.from({ length: 12 }, (_, month) => ({
+    year, month, day: undefined,
+    ...amounts(records.find((row) => row.month === month)),
+  }));
 }
 
-async function getMonthHistoryData(
-  userId: string,
-  year: number,
-  month: number
-) {
-  const result = await prisma.monthHistory.groupBy({
-    by: "day",
-    where: {
-      userId,
-      year,
-      month,
-    },
-    _sum: {
-      expense: true,
-      income: true,
-    },
-    orderBy: {
-      day: "asc",
-    },
+async function getMonthHistoryData(userId: string, year: number, month: number) {
+  const records = await prisma.monthHistory.findMany({
+    where: { userId, year, month, OR: nonZero },
+    select: { day: true, ...amountFields },
   });
-
-  if (!result || result.length === 0) return [];
-
-  const history: HistoryData[] = [];
-
-  const daysInMonth = getDaysInMonth(new Date(year, month));
-
-  for (let i = 1; i <= daysInMonth; i++) {
-    let expense = 0;
-    let income = 0;
-
-    const day = result.find((row) => row.day === i);
-
-    if (day) {
-      expense = day._sum.expense || 0;
-      income = day._sum.income || 0;
-    }
-
-    history.push({
-      expense,
-      income,
-      day: i,
-      month,
-      year,
-    });
-  }
-
-  return history;
+  if (!records.length) return [];
+  return Array.from({ length: getDaysInMonth(new Date(year, month)) }, (_, index) => ({
+    year, month, day: index + 1,
+    ...amounts(records.find((row) => row.day === index + 1)),
+  }));
 }
+
+export type GetHistoryDataResponseType = Awaited<ReturnType<typeof getMonthHistoryData> | ReturnType<typeof getYearHistoryData>>;

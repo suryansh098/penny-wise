@@ -2,12 +2,5 @@ import { Currencies } from "@/lib/currencies";
 import { z } from "zod";
 
 export const UpdateUserCurrencySchema = z.object({
-  currency: z.custom((value) => {
-    const found = Currencies.some((c) => c.value === value);
-    if (!found) {
-      throw new Error(`Invalid currency: ${value}`);
-    }
-
-    return value;
-  }),
+  currency: z.string().refine((value) => Currencies.some((currency) => currency.value === value), "Choose a supported currency."),
 });
