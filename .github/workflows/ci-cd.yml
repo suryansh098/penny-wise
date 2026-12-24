@@ -72,6 +72,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+          cache: npm
       - name: Install Vercel CLI
         run: |
           cli_dir="$RUNNER_TEMP/vercel-cli"
@@ -100,6 +101,12 @@ jobs:
             echo '::error::The prebuilt Vercel functions must package the Prisma engine for rhel-openssl-3.0.x.'
             exit 1
           fi
+      - name: Apply and verify the statement import schema
+        env:
+          PENNYWISE_MIGRATION_DATABASE_URL: ${{ secrets.PENNYWISE_MIGRATION_DATABASE_URL }}
+        run: |
+          npm ci --legacy-peer-deps
+          node prisma/deploy-statement-import.mjs .vercel/.env.production.local
       - name: Check that the verified commit is current
         env:
           GH_TOKEN: ${{ github.token }}

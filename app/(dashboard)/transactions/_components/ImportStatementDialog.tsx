@@ -20,7 +20,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Currencies } from "@/lib/currencies";
-import { GetFormatterForCurrency } from "@/lib/helpers";
+import { statementAmountFormatter } from "@/lib/helpers";
+import { MAX_IMPORT_DESCRIPTION, MAX_IMPORT_ROWS, type ImportRow } from "@/lib/import-review";
+import ConfirmStatement, { type PendingConfirmation } from "./ConfirmStatement";
+import StatementChoice from "./StatementChoice";
+import { useAuth } from "@clerk/nextjs";
 import { fetchJson } from "@/lib/queries";
 import {
   inferCurrency,
@@ -38,8 +42,24 @@ import {
 const PAGE_SIZE = 10;
 
 export default function ImportStatementDialog() {
+  const { userId } = useAuth();
+  return userId ? <StatementDialog key={userId} /> : null;
+}
+
+function StatementDialog() {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  // shortcut: recovery lasts while this account's dialog owner stays mounted; add lookup by key if reload recovery is needed.
+  const [pending, setPending] = useState<PendingConfirmation>();
+  const [resume, setResume] = useState<PendingConfirmation>();
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (saving && !next) return;
+      setOpen(next);
+      setResume(next ? pending : undefined);
+      setReviewing(Boolean(next && pending));
+    }}>
       <DialogTrigger asChild>
         <Button size="sm">
           <Upload aria-hidden="true" />
@@ -52,12 +72,17 @@ export default function ImportStatementDialog() {
       >
         <DialogHeader className="pr-12 text-left">
           <DialogTitle className="text-balance">Import CSV Preview</DialogTitle>
-          <DialogDescription>Review how PennyWise reads your statement. Files stay in this browser and no transactions are saved.</DialogDescription>
+          <DialogDescription>Preview how PennyWise reads your statement. The CSV stays in this browser.</DialogDescription>
         </DialogHeader>
-        <StatementUpload />
+        {resume ? (
+          <ConfirmStatement rows={resume.rows} currency={resume.currency} saving={saving} setSaving={setSaving}
+            onPending={setPending} resume={resume} onBack={() => { setResume(undefined); setReviewing(false); }} />
+        ) : (
+          <StatementUpload reviewing={reviewing} setReviewing={setReviewing} saving={saving} setSaving={setSaving} onPending={setPending} />
+        )}
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
+            <Button variant="outline" disabled={saving}>{reviewing ? "Close" : "Cancel"}</Button>
           </DialogClose>
         </DialogFooter>
       </DialogContent>
@@ -65,10 +90,13 @@ export default function ImportStatementDialog() {
   );
 }
 
-function StatementUpload() {
+function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending }: {
+  reviewing: boolean; setReviewing: (reviewing: boolean) => void;
+  saving: boolean; setSaving: (saving: boolean) => void; onPending: (pending?: PendingConfirmation) => void;
+}) {
   const settings = useQuery({
     queryKey: ["userSettings"],
-    queryFn: ({ signal }) => fetchJson<{ currency: string } | null>("/api/user-settings", signal),
+    queryFn: ({ signal }) => fetchJson<{ currency: string; statementImportEnabled: boolean } | null>("/api/user-settings", signal),
   });
   const fileId = useId();
   const hintId = useId();
@@ -104,7 +132,7 @@ function StatementUpload() {
   const currency = settings.data.currency;
   return (
     <div className="min-w-0 space-y-5">
-      <section aria-label="Statement file" className="space-y-3 rounded-lg border bg-muted/30 p-3 sm:p-4">
+      <section hidden={reviewing} aria-label="Statement file" className="space-y-3 rounded-lg border bg-muted/30 p-3 sm:p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-52 space-y-2">
             <Label htmlFor={fileId}>Statement CSV</Label>
@@ -132,8 +160,9 @@ function StatementUpload() {
             const statement = parseStatementCsv([
               "Date,Description,Category,Debit,Credit,Currency",
               `2024-06-01,Salary,Salary,,50000,${currency}`,
-              `2024-06-02,Café lunch,Dining,250,,${currency}`,
-              `2024-06-03,Market,Groceries,450,,${currency}`,
+              `2024-06-02,Café lunch,Dining,350,,${currency}`,
+              `2024-06-02,Café lunch,Dining,350,,${currency}`,
+              `2024-06-03,Savings transfer,,5000,,${currency}`,
             ].join("\n"));
             setUpload({ statement, name: "Sample statement", version });
           }}>
@@ -141,7 +170,7 @@ function StatementUpload() {
           </Button>
         </div>
         <p id={hintId} className="text-sm text-muted-foreground">
-          Comma-separated UTF-8 with headers. Up to 1&nbsp;MB and 1,000 transactions. Account currency {currency}.
+          Comma-separated UTF-8 with headers. Preview up to 1&nbsp;MB and 1,000 rows. Save up to {MAX_IMPORT_ROWS} rows per import. Account currency {currency}.
         </p>
         {settings.isRefetchError && (
           <QueryError message={`Could not refresh account currency. The preview is using your last known currency (${currency}).`} retry={settings.refetch} />
@@ -155,7 +184,8 @@ function StatementUpload() {
           </p>
         )}
       </section>
-      {upload && <StatementReview key={`${upload.version}-${currency}`} statement={upload.statement} currency={currency} />}
+      {upload && <StatementReview key={upload.version} statement={upload.statement}
+        currency={currency} canReview={settings.data.statementImportEnabled} setReviewing={setReviewing} saving={saving} setSaving={setSaving} onPending={onPending} />}
     </div>
   );
 }
@@ -171,7 +201,10 @@ const fields: { key: keyof Mapping; label: string }[] = [
   { key: "currency", label: "Currency code column" },
 ];
 
-function StatementReview({ statement, currency }: { statement: Statement; currency: string }) {
+function StatementReview({ statement, currency, canReview, setReviewing, saving, setSaving, onPending }: {
+  statement: Statement; currency: string; canReview: boolean; setReviewing: (reviewing: boolean) => void;
+  saving: boolean; setSaving: (saving: boolean) => void; onPending: (pending?: PendingConfirmation) => void;
+}) {
   const [mapping, setMapping] = useState(() => suggestMapping(statement.headings));
   const [mode, setMode] = useState<"" | "signed" | "split" | "typed">(() => {
     const hasSplit = mapping.debit >= 0 || mapping.credit >= 0;
@@ -185,6 +218,8 @@ function StatementReview({ statement, currency }: { statement: Statement; curren
   const [format, setFormat] = useState<"" | "point" | "comma">("");
   const [fallbackCurrency, setFallbackCurrency] = useState("");
   const [requestedPage, setPage] = useState(0);
+  const [review, setReview] = useState<{ rows: ImportRow[]; currency: string }>();
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
 
   const { dateOrder, inferredOrder, amountFormat, needsAmountChoice, statementCurrency, needsCurrency, mappingIssue } = useMemo(() => {
     const active = [
@@ -221,13 +256,29 @@ function StatementReview({ statement, currency }: { statement: Statement; curren
     });
   }, [statement, mapping, mappingIssue, mode, dateOrder, amountFormat, direction, needsCurrency, fallbackCurrency, currency]);
 
+  if (review) {
+    return <ConfirmStatement rows={review.rows} currency={review.currency} saving={saving} setSaving={setSaving} onPending={onPending}
+      onBack={() => {
+        setReview(undefined);
+        setReviewing(false);
+        requestAnimationFrame(() => reviewTrigger.current?.focus());
+      }} />;
+  }
+
+  const overlong = preview?.rows.find((row) => [row.description, row.category].some((text) => text.length > MAX_IMPORT_DESCRIPTION));
+  const reviewIssue = !preview ? ""
+    : preview.rows.length > MAX_IMPORT_ROWS ? `Split the CSV into files of up to ${MAX_IMPORT_ROWS} rows to save them.`
+    : preview.validCount !== preview.rows.length ? "Resolve the row issues before reviewing what to save."
+    : overlong ? `Shorten the description or category on CSV line ${overlong.line} to ${MAX_IMPORT_DESCRIPTION} characters or fewer.`
+    : "";
+
   return (
     <>
       <fieldset className="min-w-0 space-y-3">
         <legend className="text-balance text-base font-semibold">Column Mapping</legend>
         <p className="text-sm text-muted-foreground">Review the suggested columns. Use raw amounts from the CSV.</p>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Choice label="Amount layout" value={mode} onChange={(value) => {
+          <StatementChoice label="Amount layout" value={mode} onChange={(value) => {
             setMode(value);
             setDirection("");
             setFormat("");
@@ -237,14 +288,14 @@ function StatementReview({ statement, currency }: { statement: Statement; curren
             <option value="signed">One signed amount</option>
             <option value="split">Separate debit and credit</option>
             <option value="typed">Amount and transaction type</option>
-          </Choice>
+          </StatementChoice>
           {fields.filter(({ key }) => {
             if (key === "amount") return mode === "signed" || mode === "typed";
             if (key === "debit" || key === "credit") return mode === "split";
             if (key === "type") return mode === "typed";
             return true;
           }).map(({ key, label }) => (
-            <Choice key={key} label={label} value={String(mapping[key])} onChange={(value) => {
+            <StatementChoice key={key} label={label} value={String(mapping[key])} onChange={(value) => {
               setMapping((previous) => ({ ...previous, [key]: Number(value) }));
               if (key === "date") setOrder("");
               if (key === "amount" || key === "debit" || key === "credit") {
@@ -263,14 +314,14 @@ function StatementReview({ statement, currency }: { statement: Statement; curren
                   {heading || "Unnamed column"} ({index + 1})
                 </option>
               ))}
-            </Choice>
+            </StatementChoice>
           ))}
         </div>
       </fieldset>
       <fieldset className="min-w-0 space-y-3">
         <legend className="text-balance text-base font-semibold">Statement Formats</legend>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <Choice label="Date order" value={order} onChange={(value) => { setOrder(value); setPage(0); }}>
+          <StatementChoice label="Date order" value={order} onChange={(value) => { setOrder(value); setPage(0); }}>
             <option value="">{{
               "": "Choose a date order",
               either: "Automatic from dates",
@@ -279,27 +330,27 @@ function StatementReview({ statement, currency }: { statement: Statement; curren
             }[inferredOrder]}</option>
             <option value="dmy">Day / month / year</option>
             <option value="mdy">Month / day / year</option>
-          </Choice>
-          <Choice label="Decimal separator" value={format} onChange={(value) => { setFormat(value); setPage(0); }}>
+          </StatementChoice>
+          <StatementChoice label="Decimal separator" value={format} onChange={(value) => { setFormat(value); setPage(0); }}>
             <option value="">{needsAmountChoice ? "Choose a decimal separator" : "Automatic · Decimal point"}</option>
             <option value="point">Point (1,234.56)</option>
             <option value="comma">Comma (1.234,56)</option>
-          </Choice>
+          </StatementChoice>
           {mode === "signed" && (
-            <Choice label="Positive amounts mean" value={direction} onChange={(value) => { setDirection(value); setPage(0); }}>
+            <StatementChoice label="Positive amounts mean" value={direction} onChange={(value) => { setDirection(value); setPage(0); }}>
               <option value="">Choose an amount direction</option>
               <option value="positive-income">Money in</option>
               <option value="positive-expense">Money out</option>
-            </Choice>
+            </StatementChoice>
           )}
           {needsCurrency && (
-            <Choice label="Currency for rows without a code" value={fallbackCurrency} onChange={(value) => {
+            <StatementChoice label="Currency for rows without a code" value={fallbackCurrency} onChange={(value) => {
               setFallbackCurrency(value);
               setPage(0);
             }}>
               <option value="">Choose the statement currency</option>
               {Currencies.map(({ value }) => <option key={value} value={value}>{value}</option>)}
-            </Choice>
+            </StatementChoice>
           )}
         </div>
         {!needsCurrency && statementCurrency && <p className="text-sm text-muted-foreground">Statement currency {statementCurrency}</p>}
@@ -309,33 +360,21 @@ function StatementReview({ statement, currency }: { statement: Statement; curren
           {mappingIssue || "Complete the statement formats above to see parsed transactions and totals."}
         </p>
       ) : (
-        <PreviewRows preview={preview} currency={currency} page={requestedPage} setPage={setPage} />
+        <>
+          <PreviewRows preview={preview} currency={currency} page={requestedPage} setPage={setPage} />
+          {!canReview ? <p className="text-sm text-muted-foreground">Saving statements is available to pilot accounts.</p> :
+            reviewIssue ? <p role="status" className="text-sm text-muted-foreground">{reviewIssue}</p> : (
+            <Button ref={reviewTrigger} className="h-11" onClick={() => {
+              const rows = preview.rows.flatMap(({ line, date, type, amount, description, category }) =>
+                date && type && amount ? [{ line, date, type, amount: currency === "JPY" ? amount.split(".")[0] : amount, description, category }] : [],
+              );
+              setReview({ rows, currency });
+              setReviewing(true);
+            }}>Review Transactions</Button>
+          )}
+        </>
       )}
     </>
-  );
-}
-
-function Choice<T extends string>({ label, value, onChange, children }: {
-  label: string;
-  value: T;
-  onChange: (value: T) => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="grid min-w-0 gap-1.5">
-      <Label htmlFor={id} className="leading-snug">{label}</Label>
-      <select
-        id={id}
-        name={label.toLowerCase().replace(/[^a-z]+/g, "-")}
-        autoComplete="off"
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value as T)}
-        className="h-11 w-full min-w-0 cursor-pointer rounded-md border border-input bg-background px-2 text-base text-foreground hover:border-muted-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
-      >
-        {children}
-      </select>
-    </div>
   );
 }
 
@@ -346,14 +385,7 @@ function PreviewRows({ preview, currency, page, setPage }: {
   setPage: (page: number) => void;
 }) {
   const { rows, totals, validCount } = preview;
-  const { locale } = GetFormatterForCurrency(currency);
-  const formatter = new Intl.NumberFormat(locale, { style: "currency", currency });
-  function format(amount: `${number}`) {
-    const [whole, fraction] = amount.split(".");
-    // Format the integer separately so large totals keep every cent across browsers.
-    const integer = whole === "-0" ? -0 : BigInt(whole);
-    return formatter.formatToParts(integer).map((part) => part.type === "fraction" ? fraction : part.value).join("");
-  }
+  const format = statementAmountFormatter(currency);
   const first = page * PAGE_SIZE;
   const last = Math.min(first + PAGE_SIZE, rows.length);
   const invalidCount = rows.length - validCount;
