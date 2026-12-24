@@ -29,7 +29,7 @@ type HistoryPoint = GetHistoryDataResponseType[number];
 
 const series = [
   { key: "income", label: "Income", color: "hsl(var(--income))" },
-  { key: "expense", label: "Expenses", color: "hsl(var(--muted-foreground))" },
+  { key: "expense", label: "Expenses", color: "hsl(var(--expense))" },
 ] as const;
 
 function periodLabel({ year, month, day }: HistoryPoint, timeframe: TimeFrame) {
@@ -126,16 +126,7 @@ function History({ userSettings }: { userSettings: UserSettings }) {
                     width={64}
                     tickFormatter={(value: number) => axisFormatter.format(value)}
                   />
-                  {series.map(({ key, label, color }) => (
-                    <Bar
-                      key={key}
-                      dataKey={(point: HistoryPoint) => Number(point[key])}
-                      name={label}
-                      fill={color}
-                      radius={[2, 2, 0, 0]}
-                      isAnimationActive={false}
-                    />
-                  ))}
+                  {/* Recharts paints the SVG cursor in child order. Keep it behind the bars. */}
                   <Tooltip
                     cursor={{ fill: "hsl(var(--muted))" }}
                     isAnimationActive={false}
@@ -147,6 +138,16 @@ function History({ userSettings }: { userSettings: UserSettings }) {
                       />
                     ) : null}
                   />
+                  {series.map(({ key, label, color }) => (
+                    <Bar
+                      key={key}
+                      dataKey={(point: HistoryPoint) => Number(point[key])}
+                      name={label}
+                      fill={color}
+                      radius={[2, 2, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                  ))}
                 </BarChart>
               </ResponsiveContainer>
             ) : (

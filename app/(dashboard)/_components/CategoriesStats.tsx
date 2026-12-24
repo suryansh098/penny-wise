@@ -106,7 +106,7 @@ function CategoriesCard({
                       aria-label={`Share of ${type === "income" ? "income" : "expenses"} for ${item.category}`}
                       className="h-1.5"
                       value={percentage}
-                      indicator={type === "income" ? "bg-income" : "bg-muted-foreground"}
+                      indicator={type === "income" ? "bg-income" : "bg-expense"}
                     />
                   </li>
                 );

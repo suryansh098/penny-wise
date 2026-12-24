@@ -25,6 +25,7 @@
     --input: 0 0% 56%;
     --ring: var(--foreground);
     --income: 142 72% 29%;
+    --expense: 12 78% 37%;
     --overspending: 0 72% 51%;
     --budget-warning: 26 90% 37%;
     --radius: 6px;
@@ -50,6 +51,7 @@
     --border: 0 0% 16%;
     --input: 0 0% 38%;
     --income: 142 69% 58%;
+    --expense: 12 94% 68%;
     --overspending: 0 91% 71%;
     --budget-warning: 43 96% 56%;
   }
@@ -95,5 +97,19 @@
 
   .currency {
     @apply font-mono tabular-nums [overflow-wrap:anywhere];
+  }
+}
+
+@layer utilities {
+  .text-expense {
+    color: hsl(var(--expense));
+  }
+
+  .bg-expense {
+    background-color: hsl(var(--expense));
+  }
+
+  .bg-expense-tint {
+    background-color: hsl(var(--expense) / 0.12);
   }
 }

@@ -106,7 +106,7 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
       <div
         className={cn(
           "inline-flex rounded-md px-2 py-0.5 text-xs font-medium capitalize",
-          row.original.type === "income" ? "text-income" : "bg-muted text-muted-foreground"
+          row.original.type === "income" ? "text-income" : "bg-expense-tint text-expense"
         )}
       >
         {row.original.type}

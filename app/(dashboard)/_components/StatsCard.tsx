@@ -39,8 +39,8 @@ function StatsCard({ from, to, userSettings }: Props) {
     <Card className="overflow-hidden">
       <dl className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <StatCard title="Balance" amount={formatter.format(balance)} isLoading={statsQuery.isPending} emphasis />
-        <StatCard title="Income" amount={formatter.format(income)} isLoading={statsQuery.isPending} isIncome />
-        <StatCard title="Expenses" amount={formatter.format(expense)} isLoading={statsQuery.isPending} />
+        <StatCard title="Income" amount={formatter.format(income)} isLoading={statsQuery.isPending} amountClassName="text-income" />
+        <StatCard title="Expenses" amount={formatter.format(expense)} isLoading={statsQuery.isPending} amountClassName="text-expense" />
       </dl>
     </Card>
   );
@@ -51,18 +51,18 @@ function StatCard({
   amount,
   isLoading,
   emphasis,
-  isIncome,
+  amountClassName,
 }: {
   title: string;
   amount: string;
   isLoading: boolean;
   emphasis?: boolean;
-  isIncome?: boolean;
+  amountClassName?: string;
 }) {
   return (
     <div className={cn("min-w-0 space-y-2 px-4 py-4 sm:p-5", emphasis && "bg-muted")}>
       <dt className="text-sm font-medium text-muted-foreground">{title}</dt>
-      <dd className={cn("currency text-xl font-medium leading-tight lg:text-2xl", emphasis && "text-2xl font-semibold lg:text-[2rem]", isIncome && "text-income")}>
+      <dd className={cn("currency text-xl font-medium leading-tight lg:text-2xl", emphasis && "text-2xl font-semibold lg:text-[2rem]", amountClassName)}>
         <SkeletonWrapper isLoading={isLoading} fullWidth={false}>
           <span>{amount}</span>
         </SkeletonWrapper>

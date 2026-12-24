@@ -111,7 +111,7 @@ function CategoryList({ type }: { type: TransactionType }) {
           <CardTitle className="flex items-center justify-between gap-2 text-base sm:text-2xl">
             <div className="flex min-w-0 items-center gap-2">
               {type === "expense" ? (
-                <TrendingDown className="size-7 shrink-0 rounded-lg bg-muted p-1 text-muted-foreground sm:size-12 sm:p-2" />
+                <TrendingDown className="size-7 shrink-0 rounded-lg bg-expense-tint p-1 text-expense sm:size-12 sm:p-2" />
               ) : (
                 <TrendingUp className="size-7 shrink-0 rounded-lg bg-income/10 p-1 text-income sm:size-12 sm:p-2" />
               )}
@@ -143,7 +143,7 @@ function CategoryList({ type }: { type: TransactionType }) {
               <span
                 className={cn(
                   "m-1",
-                  type === "income" ? "text-income" : "text-muted-foreground"
+                  type === "income" ? "text-income" : "text-expense"
                 )}
               >
                 {type}
