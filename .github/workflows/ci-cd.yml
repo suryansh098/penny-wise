@@ -73,4 +73,12 @@ jobs:
           : "${VERCEL_PROJECT_ID:?Set VERCEL_PROJECT_ID in the Production environment}"
           npx --yes vercel@69.8.0 pull --yes --environment=production
           npx --yes vercel@69.8.0 build --prod
+          shopt -s globstar
+          if ! jq -es '
+            [.[] | .filePathMap // {} | select(has("node_modules/.prisma/client/index.js"))]
+            | length > 0 and all(.[]; has("node_modules/.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node"))
+          ' .vercel/output/functions/**/.vc-config.json >/dev/null; then
+            echo '::error::The prebuilt Vercel functions must package the Prisma engine for rhel-openssl-3.0.x.'
+            exit 1
+          fi
           npx --yes vercel@69.8.0 deploy --prebuilt --prod --yes
