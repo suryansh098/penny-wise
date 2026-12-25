@@ -26,6 +26,7 @@ import ConfirmStatement, { type PendingConfirmation } from "./ConfirmStatement";
 import StatementChoice from "./StatementChoice";
 import { useAuth } from "@clerk/nextjs";
 import { fetchJson } from "@/lib/queries";
+import { importPausedMessage } from "@/lib/statement-import-access";
 import {
   inferCurrency,
   inferDateOrder,
@@ -96,7 +97,7 @@ function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending
 }) {
   const settings = useQuery({
     queryKey: ["userSettings"],
-    queryFn: ({ signal }) => fetchJson<{ currency: string; statementImportEnabled: boolean } | null>("/api/user-settings", signal),
+    queryFn: ({ signal }) => fetchJson<{ currency: string; statementImportEnabled: boolean; statementImportPaused: boolean } | null>("/api/user-settings", signal),
   });
   const fileId = useId();
   const hintId = useId();
@@ -185,7 +186,8 @@ function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending
         )}
       </section>
       {upload && <StatementReview key={upload.version} statement={upload.statement}
-        currency={currency} canReview={settings.data.statementImportEnabled} setReviewing={setReviewing} saving={saving} setSaving={setSaving} onPending={onPending} />}
+        currency={currency} canReview={settings.data.statementImportEnabled} paused={settings.data.statementImportPaused}
+        setReviewing={setReviewing} saving={saving} setSaving={setSaving} onPending={onPending} />}
     </div>
   );
 }
@@ -201,8 +203,8 @@ const fields: { key: keyof Mapping; label: string }[] = [
   { key: "currency", label: "Currency code column" },
 ];
 
-function StatementReview({ statement, currency, canReview, setReviewing, saving, setSaving, onPending }: {
-  statement: Statement; currency: string; canReview: boolean; setReviewing: (reviewing: boolean) => void;
+function StatementReview({ statement, currency, canReview, paused, setReviewing, saving, setSaving, onPending }: {
+  statement: Statement; currency: string; canReview: boolean; paused: boolean; setReviewing: (reviewing: boolean) => void;
   saving: boolean; setSaving: (saving: boolean) => void; onPending: (pending?: PendingConfirmation) => void;
 }) {
   const [mapping, setMapping] = useState(() => suggestMapping(statement.headings));
@@ -362,7 +364,8 @@ function StatementReview({ statement, currency, canReview, setReviewing, saving,
       ) : (
         <>
           <PreviewRows preview={preview} currency={currency} page={requestedPage} setPage={setPage} />
-          {!canReview ? <p className="text-sm text-muted-foreground">Saving statements is available to pilot accounts.</p> :
+          {paused ? <p role="status" className="text-sm text-muted-foreground">{importPausedMessage}</p> :
+            !canReview ? <p className="text-sm text-muted-foreground">Saving statements is available to pilot accounts.</p> :
             reviewIssue ? <p role="status" className="text-sm text-muted-foreground">{reviewIssue}</p> : (
             <Button ref={reviewTrigger} className="h-11" onClick={() => {
               const rows = preview.rows.flatMap(({ line, date, type, amount, description, category }) =>

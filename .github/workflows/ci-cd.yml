@@ -47,6 +47,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npx --no-install prisma db push --skip-generate
+      - run: npx --no-install prisma db execute --schema prisma/schema.prisma --file prisma/upgrade-statement-import.sql
       - run: npm test
       - run: npx --no-install playwright install --with-deps --only-shell chromium
       - run: npm run test:browser

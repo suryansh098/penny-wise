@@ -85,3 +85,8 @@ model ImportBatch {
 
   @@unique([userId, key])
 }
+
+model StatementImportControl {
+  id     Int     @id @default(1)
+  paused Boolean @default(false)
+}

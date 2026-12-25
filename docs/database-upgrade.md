@@ -12,11 +12,11 @@ The upgrade checks legacy amounts and summaries, rebuilds the summaries with exa
 
 Keep the original dump until the updated application has been verified against the restored copy. To roll back, restore that dump into a fresh database and use the previous application version.
 
-For a fresh database with no data to carry forward, run `npx prisma db push` to create the current schema.
+For a fresh database with no data to carry forward, run `npx prisma db push` to create the current schema, then apply the statement-import SQL below to install the pause control.
 
 ## Local checks
 
-Use Node.js 22.15 or later. Install with `npm ci --legacy-peer-deps`, then run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`. Set `PENNYWISE_TEST_DATABASE_URL` to a disposable local database with the current schema to include PostgreSQL integration tests.
+Use Node.js 22.15 or later. Install with `npm ci --legacy-peer-deps`, then run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`. Set `PENNYWISE_TEST_DATABASE_URL` to a disposable local database with the current schema and the statement-import SQL applied to include PostgreSQL integration tests. The deployment test uses a local role that can create and drop a temporary database.
 
 ## Statement imports
 
@@ -27,7 +27,7 @@ npx prisma db execute --schema prisma/schema.prisma --file prisma/upgrade-statem
 npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
 ```
 
-Before deploying, the production workflow applies the migration using the direct URL pulled from Vercel, or the pooled URL if that is the only one available. It verifies the schema using the pooled URL when present. Keep both URLs pointed at the same database. If neither URL is available from Vercel, set the direct URL for the application’s production database as the GitHub Production environment secret `PENNYWISE_MIGRATION_DATABASE_URL`. The deploy stops if the credentials are unavailable or the schema differs from the application’s Prisma schema.
+Before deploying, the production workflow verifies that the direct and pooled URLs point to the same PostgreSQL database and schema. It applies the upgrade only when the schema or pause guard needs it, then verifies both over the application connection. If the upgrade cannot lock the transaction or import batch table, it stops immediately. Retry the deployment after the active work finishes. Routine deployments with the current schema and guard skip the upgrade. If neither URL is available from Vercel, set the direct URL for the application’s production database as the GitHub Production environment secret `PENNYWISE_MIGRATION_DATABASE_URL`.
 
 Set `PENNYWISE_IMPORT_PILOT_USER_IDS` to the comma-separated Clerk user IDs of the pilot participants. Leave it empty to keep all accounts on preview only. Use the `statement_import` events in server logs to track database operation, status, error code, and duration. The release operator can use these fields to distinguish review failures, failed writes, and failed retries.
 

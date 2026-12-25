@@ -16,12 +16,14 @@ try {
   }
   symlinkSync(join(root, "node_modules"), join(project, "node_modules"), "dir");
   cpSync(join(root, "tests/browser/clerk.tsx"), join(project, "clerk.tsx"));
+  cpSync(join(root, "tests/browser/clerk-server.ts"), join(project, "clerk-server.ts"));
   // Apply the auth fixture only in this temporary app, outside production builds.
   writeFileSync(join(project, "next.config.mjs"), `
 import { resolve } from "node:path";
 export default {
   webpack(config) {
     config.resolve.alias["@clerk/nextjs$"] = resolve("clerk.tsx");
+    config.resolve.alias["@clerk/nextjs/server$"] = resolve("clerk-server.ts");
     return config;
   },
 };

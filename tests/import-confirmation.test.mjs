@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { importTotals, knownCategory, suggestMatches } from "../lib/import-review.ts";
+import { parseStatementCsv } from "../lib/statement-import.ts";
+import { transactionCsv } from "../lib/transaction-table.ts";
 import { asUser } from "./server-stubs.mjs";
 
 const cafe = { line: 2, date: "2024-06-02", type: "expense", amount: "350.00", description: "Café lunch", category: "Dining" };
@@ -29,10 +31,11 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
   process.env.POSTGRES_PRISMA_URL = url;
   process.env.POSTGRES_URL_NON_POOLING = url;
   const { default: prisma } = await import("../lib/prisma.ts");
-  const { POST } = await import("../app/api/statement-import/route.ts");
+  const { POST, GET: getImports } = await import("../app/api/statement-import/route.ts");
+  const { GET: getTransactions } = await import("../app/api/transactions-history/route.ts");
   const { GET: getSettings } = await import("../app/api/user-settings/route.ts");
   const { GET: balance } = await import("../app/api/stats/balance/route.ts");
-  const { CreateTransaction } = await import("../app/(dashboard)/_actions/transactions.ts");
+  const { CreateTransaction, DeleteTransaction } = await import("../app/(dashboard)/_actions/transactions.ts");
 
   const user = `import-${randomUUID()}`;
   const other = `import-${randomUUID()}`;
@@ -42,6 +45,10 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
   t.mock.method(console, "info", () => {});
   const sharedKey = randomUUID();
   const settings = (userId) => prisma.userSettings.findUniqueOrThrow({ where: { userId } });
+  const history = (owner) => asUser(owner, () => getImports(new Request("http://localhost/api/statement-import")));
+  const transactions = (owner, batchId) => asUser(owner, () => getTransactions(
+    new Request(`http://localhost/api/transactions-history?batch=${batchId}&from=2026-12-01&to=2026-12-31`),
+  ));
   const request = (body, owner = user) => asUser(owner, () => POST(new Request("http://localhost/api/statement-import", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   })));
@@ -152,7 +159,7 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       assert.equal((await request({ ...payload, padding: "x".repeat(512 * 1024) })).status, 413);
     });
 
-    await t.test("a 100-row statement keeps two genuine identical purchases and locks currency", async (measurement) => {
+    await t.test("100 imported rows reconcile with dashboard, history and CSV after a lost response", async (measurement) => {
       const statement = Array.from({ length: 100 }, (_, index) => ({
         ...cafe, line: index + 2, date: new Date(Date.UTC(2025, 0, 1 + Math.max(0, index - 1))).toISOString().slice(0, 10),
         amount: "0.01", description: index < 2 ? "x".repeat(512) : String(index).padEnd(512, "x"),
@@ -163,12 +170,13 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       const reviewed = performance.now();
       const body = { ...confirm(statement, preview.snapshot, statement.map(() => add)), key: sharedKey };
       const response = await request(body, other);
-      const finished = performance.now();
       assert.equal(response.status, 200);
-      const { result } = await response.json();
+      // Treat the first response as lost and recover both the result and its link.
+      const { result, batchId } = await (await request(body, other)).json();
       assert.equal(result.add, 100);
       assert.equal(result.expense, "1.00");
-      assert.deepEqual((await (await request(body, other)).json()).result, result);
+      assert.deepEqual(await response.json(), { result, batchId });
+      assert.deepEqual(result.statementPeriod, { from: "2025-01-01", to: "2025-04-09" });
       assert.equal(await prisma.transaction.count({ where: { userId: other } }), 100);
       assert.equal((await settings(other)).currencyLocked, true);
       const firstQuarter = await asUser(other, () => balance(new Request("http://localhost/?from=2025-01-01&to=2025-03-31")));
@@ -177,7 +185,71 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       assert.equal((await april.json()).expense, "0.09");
       const monthly = await prisma.yearHistory.aggregate({ where: { userId: other, year: 2025 }, _sum: { expense: true } });
       assert.equal(monthly._sum.expense.toFixed(2), "1.00");
-      measurement.diagnostic(`100 rows, ${Buffer.byteLength(JSON.stringify(body))} bytes, review ${Math.round(reviewed - start)} ms, confirm ${Math.round(finished - reviewed)} ms`);
+      const finished = performance.now();
+      const { batches } = await (await history(other)).json();
+      assert.deepEqual(batches.map(({ id, result, remaining }) => ({ id, result, remaining })), [
+        { id: batchId, result, remaining: 100 },
+      ]);
+      const ownRows = await (await transactions(other, batchId)).json();
+      const csv = parseStatementCsv(transactionCsv(ownRows));
+      const amountColumn = csv.headings.indexOf("amount");
+      assert.equal(csv.rows.length, 100);
+      assert.equal(csv.rows.reduce((cents, row) => cents + Math.round(Number(row[amountColumn]) * 100), 0), 100);
+      assert.equal(ownRows.filter(({ description }) => description === statement[0].description).length, 2);
+      assert.equal((await transactions(user, batchId)).status, 404);
+      assert.equal((await transactions(user, randomUUID())).status, 404);
+      assert.equal((await transactions(other, "invalid")).status, 400);
+      assert.equal((await getImports(new Request("http://localhost/api/statement-import"))).status, 401);
+      assert.ok((await (await history(user)).json()).batches.every(({ id }) => id !== batchId));
+
+      await prisma.category.create({ data: { userId: outsider, type: "expense", name: "Dining", icon: "🍽️" } });
+      const manualStart = performance.now();
+      await asUser(outsider, async () => {
+        for (const row of statement) assert.equal((await CreateTransaction(row, "INR")).success, true);
+      });
+      const manualReport = await asUser(outsider, () => balance(new Request("http://localhost/?from=2025-01-01&to=2025-03-31")));
+      const manualApril = await asUser(outsider, () => balance(new Request("http://localhost/?from=2025-04-01&to=2025-04-30")));
+      assert.equal((await manualReport.json()).expense, "0.91");
+      assert.equal((await manualApril.json()).expense, "0.09");
+      assert.equal(await prisma.transaction.count({ where: { userId: outsider, importBatchId: null } }), 100);
+      measurement.diagnostic(`100 rows, review ${Math.round(reviewed - start)} ms, import to dashboard report with retry ${Math.round(finished - start)} ms, manual writes to report ${Math.round(performance.now() - manualStart)} ms (server only)`);
+
+      assert.equal((await asUser(other, () => DeleteTransaction(ownRows[0].id))).success, true);
+      assert.equal((await (await transactions(other, batchId)).json()).length, 99);
+      const afterDelete = (await (await history(other)).json()).batches[0];
+      assert.equal(afterDelete.remaining, 99);
+      assert.deepEqual(afterDelete.result, result);
+
+      // Phase 1B batches have only the original decision summary.
+      const { statementPeriod: _statementPeriod, ...legacyResult } = result;
+      await prisma.importBatch.update({ where: { id: batchId }, data: { result: legacyResult } });
+      assert.deepEqual((await (await history(other)).json()).batches[0].result, legacyResult);
+    });
+
+    await t.test("pausing imports blocks new writes while history and confirmed retries remain available", async () => {
+      const preview = await review(rows);
+      const exclude = { decision: "exclude" };
+      const body = confirm(rows, preview.snapshot, [exclude, exclude]);
+      const saved = await (await request(body)).json();
+      assert.ok(saved.batchId);
+      const fresh = confirm(rows, preview.snapshot, [add, exclude]);
+      await prisma.statementImportControl.update({ where: { id: 1 }, data: { paused: true } });
+      try {
+        const before = await prisma.importBatch.count({ where: { userId: user } });
+        assert.equal((await request(fresh)).status, 423);
+        assert.equal((await request({ stage: "review", currency: "INR", rows })).status, 423);
+        assert.deepEqual(await (await request(body)).json(), saved);
+        assert.equal((await (await asUser(user, getSettings)).json()).statementImportPaused, true);
+        assert.equal((await history(user)).status, 200);
+        assert.deepEqual(await (await transactions(user, saved.batchId)).json(), []);
+        assert.equal(await prisma.importBatch.count({ where: { userId: user } }), before);
+        assert.equal((await asUser(user, () => CreateTransaction({ ...cafe, date: "2024-06-07" }, "INR"))).success, true);
+      } finally {
+        await prisma.statementImportControl.update({ where: { id: 1 }, data: { paused: false } });
+      }
+      const resumed = await request(fresh);
+      assert.equal(resumed.status, 200);
+      assert.equal((await resumed.json()).result.add, 1);
     });
   } finally {
     await prisma.$transaction([

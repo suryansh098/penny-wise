@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +24,7 @@ export type PendingConfirmation = {
   drafts: { name: string; type: TransactionType }[];
 };
 
-type ImportResponse = { review?: ImportReview; result?: ImportResult; error?: string };
+type ImportResponse = { review?: ImportReview; result?: ImportResult; batchId?: string; error?: string };
 
 async function send(body: string, signal?: AbortSignal): Promise<ImportResponse & { status: number }> {
   if (new TextEncoder().encode(body).byteLength > MAX_IMPORT_REQUEST_BYTES) {
@@ -53,7 +54,7 @@ export default function ConfirmStatement({ rows, currency, saving, setSaving, on
     queryFn: async ({ signal }) => {
       const reply = await send(JSON.stringify({ stage: "review", currency, rows }), signal);
       if (!reply.review) {
-        if (reply.status === 412) void client.invalidateQueries({ queryKey: ["userSettings"] });
+        if (reply.status === 412 || reply.status === 423) void client.invalidateQueries({ queryKey: ["userSettings"] });
         throw new Error(reply.error || "Could not check for matches. Try again.");
       }
       return reply.review;
@@ -93,7 +94,8 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
   const [page, setPage] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState(resume ? "Could not verify the import. Retry this confirmation." : "");
-  const [result, setResult] = useState<ImportResult>();
+  const [saved, setSaved] = useState<{ result: ImportResult; batchId?: string }>();
+  const result = saved?.result;
   const [retryBody, setRetryBody] = useState(resume?.body ?? "");
   const submitting = useRef(false);
   const message = useRef<HTMLParagraphElement>(null);
@@ -192,7 +194,7 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
       const reply = await send(body);
       if (reply.result) {
         retainRetry(false);
-        setResult(reply.result);
+        setSaved({ result: reply.result, batchId: reply.batchId });
         void invalidateFinancialQueries(client);
         void client.invalidateQueries({ queryKey: ["categories"] });
       } else if (reply.review) {
@@ -203,7 +205,7 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
       } else {
         // A failed response can arrive after commit. Reuse the same key and body until resolved.
         retainRetry(reply.status >= 500 || Boolean(retryBody && (reply.status === 401 || reply.status === 403)));
-        if (reply.status === 412) void client.invalidateQueries({ queryKey: ["userSettings"] });
+        if (reply.status === 412 || reply.status === 423) void client.invalidateQueries({ queryKey: ["userSettings"] });
         setError(reply.error || "Could not verify the import. Retry this confirmation.");
       }
     } catch {
@@ -256,6 +258,11 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
     <div className="space-y-3">
       <p ref={message} tabIndex={-1} className="font-medium">Import Complete</p>
       {summary}
+      {saved?.batchId && (
+        <Button asChild className="h-auto min-h-11 whitespace-normal">
+          <Link href={`/transactions/imports/${saved.batchId}`}>View Imported Transactions</Link>
+        </Button>
+      )}
     </div>
   );
 

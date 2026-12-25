@@ -1,6 +1,80 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { parseStatementCsv } from "../../lib/statement-import";
 
 test.use({ viewport: { width: 375, height: 667 }, locale: "en-US" });
+
+test("signed-out history and batch bookmarks go straight to sign-in", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "pennywise-browser-signed-out", value: "1", url: baseURL! }]);
+  const fetches: string[] = [];
+  await page.route(/\/api\/(statement-import|transactions-history)/, (route) => {
+    fetches.push(route.request().url());
+    return route.abort();
+  });
+  for (const link of ["/transactions/imports?page=2", "/transactions/imports/0723a7a5-3030-472d-8861-5fc5d060a0a5"]) {
+    await page.goto(link);
+    await expect(page).toHaveURL("/sign-in");
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  }
+  expect(fetches).toEqual([]);
+});
+
+test("downloads every transaction in the selected import across table pages", async ({ page }) => {
+  const batchId = "0723a7a5-3030-472d-8861-5fc5d060a0a5";
+  const batch = Array.from({ length: 11 }, (_, index) => ({
+    id: `imported-${index}`, category: "Dining", categoryIcon: "D", description: `Batch row ${index + 1}`,
+    type: "expense", amount: index + 1, formattedAmount: `$${index + 1}.00`, date: "2024-06-02",
+  }));
+  await page.route("**/api/transactions-history?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect([...params]).toEqual([["batch", batchId]]);
+    return route.fulfill({ json: batch });
+  });
+  await page.goto(`/transactions/imports/${batchId}`);
+  await expect(page.getByRole("navigation", { name: "Transaction pagination" })).toContainText("1 of 2");
+  await expect(page.getByText("Batch row 11", { exact: true })).toHaveCount(0);
+
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloaded;
+  const { headings, rows } = parseStatementCsv(await readFile(await download.path(), "utf8"));
+  const description = headings.indexOf("description");
+  const amount = headings.indexOf("amount");
+  expect(rows.map((row) => row[description])).toEqual(batch.map((row) => row.description));
+  expect(rows.reduce((sum, row) => sum + Number(row[amount]), 0)).toBe(66);
+});
+
+test("recovers from invalid history pages and unavailable batch links", async ({ page }) => {
+  const historyUrl = "/transactions/imports";
+  const historyRequests: string[] = [];
+  await page.route("**/api/statement-import?page=*", (route) => {
+    const requested = new URL(route.request().url()).searchParams.get("page");
+    if (requested) historyRequests.push(requested);
+    return route.fulfill({ json: { batches: [], hasNext: false } });
+  });
+  await page.route("**/api/transactions-history?batch=*", (route) => route.fulfill({
+    status: new URL(route.request().url()).searchParams.get("batch") === "invalid" ? 400 : 404,
+    json: { error: "Import batch unavailable." },
+  }));
+
+  await page.goto(`${historyUrl}?page=0`);
+  await expect(page).toHaveURL(historyUrl);
+  await expect(page.getByRole("heading", { name: "No imports yet" })).toBeVisible();
+  await page.goto(`${historyUrl}?page=2`);
+  await expect(page.getByText("No imports on this page.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to First Page" }).click();
+  await expect(page).toHaveURL(historyUrl);
+  expect(historyRequests).toContain("2");
+  expect(historyRequests.every((requested) => requested === "1" || requested === "2")).toBe(true);
+
+  for (const batch of ["invalid", "0723a7a5-3030-472d-8861-5fc5d060a0a5"]) {
+    await page.goto(`${historyUrl}/${batch}`);
+    await expect(page.getByRole("status")).toContainText("This import is unavailable");
+    await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Import History", exact: true }).click();
+    await expect(page).toHaveURL(historyUrl);
+  }
+});
 
 test("a first-time user can resolve, review, and cancel a local CSV preview", async ({ page }) => {
   let failSettings = false;
@@ -97,9 +171,23 @@ test("a first-time user can resolve, review, and cancel a local CSV preview", as
 test("reviews matches, creates categories on confirmation, and retries the same request", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const confirmations: unknown[] = [];
+  const batchId = "0723a7a5-3030-472d-8861-5fc5d060a0a5";
+  const result = { add: 2, match: 1, exclude: 1, income: "50000.00", expense: "350.00", net: "49650.00",
+    statementPeriod: { from: "2024-06-01", to: "2024-06-03" } };
   let reviews = 0;
   await page.route("**/api/user-settings", (route) => route.fulfill({ json: { currency: "INR", statementImportEnabled: true } }));
-  await page.route("**/api/transactions-history?*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/transactions-history?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has("batch")) return route.fulfill({ json: [] });
+    expect([...params]).toEqual([["batch", batchId]]);
+    return route.fulfill({ json: [{
+      id: "cafe", category: "Dining", categoryIcon: "🍽️", description: "Café", type: "expense",
+      amount: 350, formattedAmount: "₹350.00", date: "2024-06-02",
+    }] });
+  });
+  await page.route("**/api/statement-import?page=1", (route) => route.fulfill({ json: {
+    hasNext: false, batches: [{ id: batchId, createdAt: "2026-12-24T10:00:00Z", currency: "INR", result, remaining: 1 }],
+  } }));
   await page.route("**/api/statement-import", async (route) => {
     const body = route.request().postDataJSON();
     expect(JSON.stringify(body)).not.toContain("sample.csv");
@@ -113,7 +201,7 @@ test("reviews matches, creates categories on confirmation, and retries the same 
     }
     confirmations.push(body);
     if (confirmations.length === 1) return route.abort();
-    return route.fulfill({ json: { result: { add: 2, match: 1, exclude: 1, income: "50000.00", expense: "350.00", net: "49650.00" } } });
+    return route.fulfill({ json: { result, batchId } });
   });
 
   await page.goto("/transactions");
@@ -164,6 +252,23 @@ test("reviews matches, creates categories on confirmation, and retries the same 
     { decision: "add", category: { name: "Dining", create: true } },
     { decision: "exclude" },
   ] });
+
+  await dialog.getByRole("link", { name: "View Imported Transactions" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`/transactions/imports/${batchId}`);
+  await expect(page.getByRole("table", { name: "Transactions" }).getByText("Café")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export CSV" })).toBeEnabled();
+  await page.getByRole("link", { name: "Import History" }).click();
+  await page.setViewportSize({ width: 375, height: 667 });
+  await expect(page.getByRole("heading", { name: "Import History" })).toBeVisible();
+  const batch = page.getByRole("list", { name: "Saved imports" }).getByRole("listitem");
+  await expect(batch.getByText("Statement period")).toContainText("2024");
+  await expect(batch.getByText("4 CSV rows · 2 added · 1 matched · 1 excluded")).toBeVisible();
+  await expect(batch.getByText("1 remaining")).toBeVisible();
+  await expect(batch.getByText("₹49,650.00")).toBeVisible();
+  expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(375);
+  await batch.getByRole("link", { name: /View imported transactions/ }).click();
+  await expect(page).toHaveURL(`/transactions/imports/${batchId}`);
 });
 
 test("a changed duplicate suggestion preserves exclusions and requires decisions for withdrawn matches", async ({ page }) => {

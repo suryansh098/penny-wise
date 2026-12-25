@@ -19,6 +19,7 @@ A budget tracker: log income and expenses by category, then see balances, catego
 cp .env.example .env   # add your Clerk keys and Postgres URLs
 npm ci --legacy-peer-deps
 npx prisma db push      # create tables in a new database
+npx prisma db execute --schema prisma/schema.prisma --file prisma/upgrade-statement-import.sql
 npm run dev
 ```
 

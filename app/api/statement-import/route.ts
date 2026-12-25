@@ -3,11 +3,11 @@ import { currentUser } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
-  importTotals, knownCategory, MAX_IMPORT_DESCRIPTION, MAX_IMPORT_REQUEST_BYTES, MAX_IMPORT_ROWS, suggestMatches,
-  type ImportChoice, type ImportReview, type ImportRow,
+  importTotals, knownCategory, MAX_IMPORT_DESCRIPTION, MAX_IMPORT_REQUEST_BYTES, MAX_IMPORT_ROWS, parseImportHistoryPage, suggestMatches,
+  type ImportChoice, type ImportReview, type ImportRow, type SavedImportResult,
 } from "@/lib/import-review";
 import prisma from "@/lib/prisma";
-import { canReviewStatementImport } from "@/lib/statement-import-access";
+import { canReviewStatementImport, importPausedMessage, statementImportsPaused } from "@/lib/statement-import-access";
 import { lockUserSettings, writeTransactions } from "@/lib/transaction-writes";
 import { CreateCategorySchema } from "@/schema/category";
 import { transactionSchema } from "@/schema/transaction";
@@ -37,6 +37,40 @@ const requestSchema = z.discriminatedUnion("stage", [
     })).max(MAX_IMPORT_ROWS),
   }),
 ]);
+
+const HISTORY_PAGE_SIZE = 10;
+
+export async function GET(request: Request) {
+  const user = await currentUser();
+  if (!user) return failure("Sign in again to view import history.", 401);
+
+  const page = parseImportHistoryPage(new URL(request.url).searchParams.get("page"));
+  if (page === null) {
+    return failure("Choose a valid history page.", 400);
+  }
+  return Response.json(await getImportHistory(user.id, page));
+}
+
+async function getImportHistory(userId: string, page: number) {
+  const batches = await prisma.importBatch.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * HISTORY_PAGE_SIZE,
+    take: HISTORY_PAGE_SIZE + 1,
+    select: {
+      id: true, createdAt: true, currency: true, result: true,
+      _count: { select: { transactions: { where: { userId } } } },
+    },
+  });
+  return {
+    batches: batches.slice(0, HISTORY_PAGE_SIZE).map(({ createdAt, result, _count, ...batch }) => ({
+      ...batch, createdAt: createdAt.toISOString(), result: result as SavedImportResult, remaining: _count.transactions,
+    })),
+    hasNext: batches.length > HISTORY_PAGE_SIZE,
+  };
+}
+
+export type ImportHistoryResponse = Awaited<ReturnType<typeof getImportHistory>>;
 
 function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -133,10 +167,11 @@ export async function POST(request: Request) {
         const batch = await tx.importBatch.findUnique({ where: { userId_key: confirmation } });
         if (batch) {
           return batch.requestHash === requestHash
-            ? Response.json({ result: batch.result })
+            ? Response.json({ result: batch.result, batchId: batch.id })
             : failure("This confirmation key was already used. Start a new review.", 409);
         }
       }
+      if (await statementImportsPaused(tx)) return failure(importPausedMessage, 423);
       if (!settings || settings.currency !== currency) {
         return failure("Your account currency changed. Refresh the currency and preview the statement again.", 412);
       }
@@ -188,12 +223,16 @@ export async function POST(request: Request) {
       if (newCategories.size) {
         await tx.category.createMany({ data: [...newCategories.values()].map((category) => ({ ...category, userId })) });
       }
-      const result = importTotals(rows, choices);
+      const dates = rows.map(({ date }) => date).sort();
+      const result: SavedImportResult = {
+        ...importTotals(rows, choices),
+        statementPeriod: { from: dates[0], to: dates[dates.length - 1] },
+      };
       const batch = await tx.importBatch.create({
         data: { userId, key: data.key, requestHash, currency, result },
       });
       await writeTransactions(tx, settings, userId, additions.map((row) => ({ ...row, importBatchId: batch.id })));
-      return Response.json({ result });
+      return Response.json({ result, batchId: batch.id });
     }, { timeout: 10_000 });
     status = response.status;
     return response;

@@ -5,6 +5,11 @@ export const MAX_IMPORT_ROWS = 100;
 export const MAX_IMPORT_DESCRIPTION = 512;
 export const MAX_IMPORT_REQUEST_BYTES = 512 * 1024;
 
+export function parseImportHistoryPage(value: string | null) {
+  const page = Number(value ?? 1);
+  return Number.isSafeInteger(page) && page >= 1 && page <= 100_000 ? page : null;
+}
+
 export type ImportRow = {
   line: number;
   date: string;
@@ -89,3 +94,5 @@ export function importTotals(rows: ImportRow[], choices: Partial<Record<number, 
 }
 
 export type ImportResult = ReturnType<typeof importTotals>;
+
+export type SavedImportResult = ImportResult & { statementPeriod?: { from: string; to: string } };

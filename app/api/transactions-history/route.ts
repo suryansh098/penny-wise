@@ -4,6 +4,9 @@ import prisma from "@/lib/prisma";
 import { OverviewQuerySchema } from "@/schema/overview";
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { z } from "zod";
+
+const batchIdSchema = z.string().uuid();
 
 export async function GET(request: Request) {
   const user = await currentUser();
@@ -12,6 +15,18 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
+  const batchId = searchParams.get("batch");
+  if (batchId !== null) {
+    if (!batchIdSchema.safeParse(batchId).success) {
+      return Response.json({ error: "Invalid import batch." }, { status: 400 });
+    }
+    const batch = await prisma.importBatch.findUnique({
+      where: { id: batchId, userId: user.id },
+      select: { id: true },
+    });
+    if (!batch) return Response.json({ error: "Import batch not found." }, { status: 404 });
+    return Response.json(await getTransactionsHistory(user.id, { importBatchId: batch.id }));
+  }
   const range = OverviewQuerySchema.safeParse({
     from: searchParams.get("from"),
     to: searchParams.get("to"),
@@ -20,7 +35,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "Invalid date range." }, { status: 400 });
   }
 
-  const transactions = await getTransactionsHistory(user.id, range.data);
+  const transactions = await getTransactionsHistory(user.id, { date: range.data });
 
   return Response.json(transactions);
 }
@@ -29,7 +44,7 @@ export type GetTransactionHistoryResponseType = Awaited<
   ReturnType<typeof getTransactionsHistory>
 >;
 
-async function getTransactionsHistory(userId: string, date: { gte: Date; lt: Date }) {
+async function getTransactionsHistory(userId: string, scope: { date: { gte: Date; lt: Date } } | { importBatchId: string }) {
   const userSettings = await prisma.userSettings.findUnique({
     where: {
       userId,
@@ -45,7 +60,7 @@ async function getTransactionsHistory(userId: string, date: { gte: Date; lt: Dat
   const transactions = await prisma.transaction.findMany({
     where: {
       userId,
-      date,
+      ...scope,
     },
     orderBy: {
       date: "desc",
