@@ -45,7 +45,11 @@ model Transaction {
   category     String
   categoryIcon String
 
+  importBatchId String?
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+
   @@index([userId, date])
+  @@index([importBatchId])
 }
 
 model MonthHistory {
@@ -67,4 +71,22 @@ model YearHistory {
   expense Decimal @db.Decimal(20, 2)
 
   @@id([month, year, userId])
+}
+
+model ImportBatch {
+  id           String        @id @default(uuid())
+  userId       String
+  key          String
+  requestHash  String
+  currency     String
+  createdAt    DateTime      @default(now())
+  result       Json
+  transactions Transaction[]
+
+  @@unique([userId, key])
+}
+
+model StatementImportControl {
+  id     Int     @id @default(1)
+  paused Boolean @default(false)
 }

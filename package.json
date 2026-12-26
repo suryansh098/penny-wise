@@ -6,10 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint app components lib schema hooks tests/*.mjs middleware.ts tailwind.config.ts",
+    "lint": "eslint app components lib schema hooks tests/*.mjs tests/browser/* playwright.config.ts middleware.ts tailwind.config.ts",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/register.mjs --test tests/*.test.mjs"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/register.mjs --test tests/*.test.mjs",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.39.12",
@@ -51,6 +52,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@tanstack/react-query-devtools": "^5.59.20",
     "@types/node": "^20",
     "@types/react": "^19",

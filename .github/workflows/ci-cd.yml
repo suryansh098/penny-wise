@@ -14,6 +14,9 @@ jobs:
     name: ESLint and tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: pennywise-verify-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     services:
       postgres:
         image: postgres:16
@@ -33,17 +36,25 @@ jobs:
       POSTGRES_URL_NON_POOLING: postgresql://pennywise:pennywise_test@127.0.0.1:5432/pennywise_test
       PENNYWISE_TEST_DATABASE_URL: postgresql://pennywise:pennywise_test@127.0.0.1:5432/pennywise_test
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run lint
+      - run: npm run typecheck
       - run: npx --no-install prisma db push --skip-generate
+      - run: npx --no-install prisma db execute --schema prisma/schema.prisma --file prisma/upgrade-statement-import.sql
       - run: npm test
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
+      - name: Build with test configuration
+        run: |
+          export NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_test_$(printf '%s' 'clerk.example.test$' | base64 | tr -d '=\n')"
+          npm run build
 
   deploy:
     name: Deploy to Vercel
@@ -54,15 +65,22 @@ jobs:
     environment: Production
     concurrency:
       group: pennywise-vercel-production
-      cancel-in-progress: false
+      queue: max
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - name: Deploy the verified commit
+          cache: npm
+      - name: Install Vercel CLI
+        run: |
+          cli_dir="$RUNNER_TEMP/vercel-cli"
+          npm install --prefix "$cli_dir" --no-audit --no-fund vercel@69.8.0
+          "$cli_dir/node_modules/.bin/vercel" --version
+          echo "$cli_dir/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Pull production configuration
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
@@ -71,8 +89,11 @@ jobs:
           : "${VERCEL_TOKEN:?Set VERCEL_TOKEN in the Production environment}"
           : "${VERCEL_ORG_ID:?Set VERCEL_ORG_ID in the Production environment}"
           : "${VERCEL_PROJECT_ID:?Set VERCEL_PROJECT_ID in the Production environment}"
-          npx --yes vercel@69.8.0 pull --yes --environment=production
-          npx --yes vercel@69.8.0 build --prod
+          vercel pull --yes --environment=production
+      - name: Build production artifacts
+        run: vercel build --prod
+      - name: Verify Prisma engine is packaged for Vercel
+        run: |
           shopt -s globstar
           if ! jq -es '
             [.[] | .filePathMap // {} | select(has("node_modules/.prisma/client/index.js"))]
@@ -81,4 +102,22 @@ jobs:
             echo '::error::The prebuilt Vercel functions must package the Prisma engine for rhel-openssl-3.0.x.'
             exit 1
           fi
-          npx --yes vercel@69.8.0 deploy --prebuilt --prod --yes
+      - name: Apply and verify the statement import schema
+        env:
+          PENNYWISE_MIGRATION_DATABASE_URL: ${{ secrets.PENNYWISE_MIGRATION_DATABASE_URL }}
+        run: |
+          npm ci --legacy-peer-deps
+          node prisma/deploy-statement-import.mjs .vercel/.env.production.local
+      - name: Check that the verified commit is current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+          if [ "$GITHUB_SHA" != "$current_sha" ]; then
+            echo '::error::Deployment superseded because master has moved.'
+            exit 1
+          fi
+      - name: Deploy the verified commit
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --prod --yes

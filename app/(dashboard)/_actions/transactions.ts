@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { lockUserSettings, writeTransactions } from "@/lib/transaction-writes";
 import { transactionSchema, type CreateTransactionSchemaType } from "@/schema/transaction";
 import { currentUser } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
@@ -16,15 +17,8 @@ export async function CreateTransaction(form: CreateTransactionSchemaType, curre
   const userId = user.id;
   const { amount, category, description, type } = parsed.data;
   const date = new Date(parsed.data.date);
-  const day = date.getUTCDate();
-  const month = date.getUTCMonth();
-  const year = date.getUTCFullYear();
-
   return prisma.$transaction(async (tx) => {
-    // Serialize the first transaction with any concurrent currency change.
-    const [settings] = await tx.$queryRaw<{ currency: string; currencyLocked: boolean }[]>`
-      SELECT "currency", "currencyLocked" FROM "UserSettings" WHERE "userId" = ${userId} FOR UPDATE
-    `;
+    const settings = await lockUserSettings(tx, userId);
     if (!settings) return { error: "Finish setting up your currency first." };
     if (settings.currency !== currency) {
       return { error: "Your currency changed. Refresh the dashboard and try again." };
@@ -35,27 +29,10 @@ export async function CreateTransaction(form: CreateTransactionSchemaType, curre
     });
     if (!categoryRow) return { error: "Choose an existing category for this transaction type." };
 
-    const period = { userId, year, month };
-    const totals = { income: type === "income" ? amount : 0, expense: type === "expense" ? amount : 0 };
-    await tx.transaction.create({
-      data: {
-        userId, amount, date, type, description: description ?? "",
-        category: categoryRow.name, categoryIcon: categoryRow.icon,
-      },
-    });
-    await tx.monthHistory.upsert({
-      where: { day_month_year_userId: { ...period, day } },
-      create: { ...period, day, ...totals },
-      update: { [type]: { increment: amount } },
-    });
-    await tx.yearHistory.upsert({
-      where: { month_year_userId: period },
-      create: { ...period, ...totals },
-      update: { [type]: { increment: amount } },
-    });
-    if (!settings.currencyLocked) {
-      await tx.userSettings.update({ where: { userId }, data: { currencyLocked: true } });
-    }
+    await writeTransactions(tx, settings, userId, [{
+      amount, date, type, description: description ?? "",
+      category: categoryRow.name, categoryIcon: categoryRow.icon,
+    }]);
     return { success: true };
   });
 }
@@ -68,7 +45,11 @@ export async function DeleteTransaction(id: string) {
 
   const userId = user.id;
   return prisma.$transaction(async (tx) => {
-    const transaction = await tx.transaction.delete({ where: { id, userId } }).catch((error: unknown) => {
+    await lockUserSettings(tx, userId);
+    const transaction = await tx.transaction.delete({
+      where: { id, userId },
+      select: { date: true, amount: true, type: true },
+    }).catch((error: unknown) => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return null;
       throw error;
     });

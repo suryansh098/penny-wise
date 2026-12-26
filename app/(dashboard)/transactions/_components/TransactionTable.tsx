@@ -1,9 +1,10 @@
 "use client";
 
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { GetTransactionHistoryResponseType } from "@/app/api/transactions-history/route";
 import QueryError from "@/components/QueryError";
-import { fetchJson } from "@/lib/queries";
+import { fetchJson, HttpError } from "@/lib/queries";
 import { includesSelectedValue, transactionCsv, transactionCsvConfig } from "@/lib/transaction-table";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -48,12 +49,14 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import DeleteTransactionDialog from "./DeleteTransactionDialog";
+import ImportStatementDialog from "./ImportStatementDialog";
 
-interface Props {
+type Props = {
+  batchId?: never;
   from: string;
   to: string;
   dateControl: ReactNode;
-}
+} | { batchId: string; from?: never; to?: never; dateControl?: never };
 
 type TransactionHistoryRow = GetTransactionHistoryResponseType[0];
 
@@ -131,15 +134,21 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
   },
 ];
 
-function TransactionTable({ from, to, dateControl }: Props) {
+function TransactionTable({ from, to, dateControl, batchId }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
 
-  const transactionQuery = useQuery<GetTransactionHistoryResponseType>({
-    queryKey: ["transactions", "history", from, to],
-    queryFn: ({ signal }) => fetchJson<GetTransactionHistoryResponseType>(
-      `/api/transactions-history?from=${from}&to=${to}`, signal
-    ),
+  const scope = new URLSearchParams(batchId !== undefined ? { batch: batchId } : { from, to }).toString();
+  const transactionQuery = useQuery({
+    queryKey: ["transactions", "history", scope],
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchJson<GetTransactionHistoryResponseType>(`/api/transactions-history?${scope}`, signal);
+      } catch (error) {
+        if (batchId && error instanceof HttpError && (error.status === 400 || error.status === 404)) return null;
+        throw error;
+      }
+    },
   });
 
   const table = useReactTable({
@@ -173,10 +182,19 @@ function TransactionTable({ from, to, dateControl }: Props) {
   const visibleColumns = table.getVisibleLeafColumns();
   const rows = table.getRowModel().rows;
 
+  if (transactionQuery.data === null) {
+    return (
+      <div className="space-y-3 rounded-lg border p-4">
+        <p role="status">This import is unavailable. Open Import History to find your saved imports.</p>
+        <Button asChild variant="outline"><Link href="/transactions/imports">Import History</Link></Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div id="transaction-filters" tabIndex={-1} aria-label="Transaction filters and actions" role="group" className="flex flex-wrap items-center gap-2">
-        <div className="w-full sm:w-auto">{dateControl}</div>
+        {dateControl && <div className="w-full sm:w-auto">{dateControl}</div>}
         <DataTableFacetedFilter
           title="Category"
           column={table.getColumn("category")}
@@ -204,6 +222,8 @@ function TransactionTable({ from, to, dateControl }: Props) {
             <DownloadIcon aria-hidden="true" />
             Export CSV
           </Button>
+          <Button asChild variant="outline" size="sm"><Link href="/transactions/imports">Import History</Link></Button>
+          {!batchId && <ImportStatementDialog />}
         </div>
       </div>
       {transactionQuery.isLoading ? (
@@ -273,8 +293,12 @@ function TransactionTable({ from, to, dateControl }: Props) {
                 ) : (
                   <TableRow role="row" className="block hover:bg-transparent lg:table-row">
                     <TableCell role="cell" colSpan={visibleColumns.length} className="block py-12 text-center lg:table-cell">
-                      <p className="font-medium">No transactions found</p>
-                      <p className="mt-1 text-muted-foreground">Choose a different date range or adjust the filters.</p>
+                      <p className="font-medium">{batchId && !transactionQuery.data?.length ? "No transactions remain in this import" : "No transactions found"}</p>
+                      <p className="mt-1 text-muted-foreground">
+                        {!batchId ? "Choose a different date range or adjust the filters." :
+                          transactionQuery.data?.length ? "Adjust the filters to see more transactions in this import." :
+                            "Import History shows the original counts and totals."}
+                      </p>
                     </TableCell>
                   </TableRow>
                 )}
