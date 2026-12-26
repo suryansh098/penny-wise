@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { PrismaClient } from "@prisma/client";
 
-const config = parseEnv(readFileSync(process.argv[2], "utf8"));
+const config = process.argv[2] ? parseEnv(readFileSync(process.argv[2], "utf8")) : process.env;
 const runtimeUrl = config.POSTGRES_PRISMA_URL?.trim();
 const migrationUrl = config.POSTGRES_URL_NON_POOLING?.trim() || runtimeUrl
   || process.env.PENNYWISE_MIGRATION_DATABASE_URL?.trim();

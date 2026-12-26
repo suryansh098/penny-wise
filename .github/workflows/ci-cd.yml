@@ -104,10 +104,11 @@ jobs:
           fi
       - name: Apply and verify the statement import schema
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           PENNYWISE_MIGRATION_DATABASE_URL: ${{ secrets.PENNYWISE_MIGRATION_DATABASE_URL }}
         run: |
           npm ci --legacy-peer-deps
-          node prisma/deploy-statement-import.mjs .vercel/.env.production.local
+          vercel --token "$VERCEL_TOKEN" env run --environment production -- node prisma/deploy-statement-import.mjs
       - name: Check that the verified commit is current
         env:
           GH_TOKEN: ${{ github.token }}

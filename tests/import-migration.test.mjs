@@ -119,7 +119,7 @@ test("deployment migrates the Vercel database ahead of a stale fallback and chec
     await prisma.$transaction(async (tx) => {
       await tx.importBatch.findMany({ take: 1 });
       await tx.transaction.findMany({ take: 1 });
-      await deploy(0, config(pooled, database));
+      await run(0, ["prisma/deploy-statement-import.mjs"]);
       assert.ok((await legacyWrite(tx)).id);
     }, { timeout: 22_000 });
     const [monthly] = await prisma.yearHistory.findMany();
