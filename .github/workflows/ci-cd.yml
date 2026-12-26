@@ -97,9 +97,11 @@ jobs:
           shopt -s globstar
           if ! jq -es '
             [.[] | .filePathMap // {} | select(has("node_modules/.prisma/client/index.js"))]
-            | length > 0 and all(.[]; has("node_modules/.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node"))
+            | length > 0 and all(.[];
+              has("node_modules/.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node") and
+              has("node_modules/.prisma/client/libquery_engine-linux-arm64-openssl-3.0.x.so.node"))
           ' .vercel/output/functions/**/.vc-config.json >/dev/null; then
-            echo '::error::The prebuilt Vercel functions must package the Prisma engine for rhel-openssl-3.0.x.'
+            echo '::error::The prebuilt Vercel functions must package the Prisma engines for Linux x64 and ARM64.'
             exit 1
           fi
       - name: Apply and verify the statement import schema
