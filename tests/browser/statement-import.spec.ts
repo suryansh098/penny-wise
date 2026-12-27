@@ -103,14 +103,14 @@ test("a first-time user can resolve, review, and cancel a local CSV preview", as
   await page.goto("/transactions");
   await expect(page.getByText("No transactions found")).toBeVisible();
   await expect(page.getByRole("button", { name: "Export CSV" })).toBeDisabled();
-  const trigger = page.getByRole("button", { name: "Import CSV" });
+  const trigger = page.getByRole("button", { name: "Import Statement" });
   await trigger.focus();
   await page.keyboard.press("Enter");
 
-  const dialog = page.getByRole("dialog", { name: "Import CSV Preview" });
+  const dialog = page.getByRole("dialog", { name: "Import Statement Preview" });
   const preview = dialog.getByRole("region", { name: "Statement preview" });
   async function upload(csv: string) {
-    await dialog.getByLabel("Statement CSV").setInputFiles({
+    await dialog.getByLabel("Statement file").setInputFiles({
       name: "statement.csv",
       mimeType: "text/csv",
       buffer: Buffer.from(csv),
@@ -162,7 +162,7 @@ test("a first-time user can resolve, review, and cancel a local CSV preview", as
   await expect(trigger).toBeFocused();
   await expect(page.getByText("No transactions found")).toBeVisible();
   await trigger.click();
-  await expect(dialog.getByLabel("Statement CSV")).toBeVisible();
+  await expect(dialog.getByLabel("Statement file")).toBeVisible();
   await expect(dialog.getByText("statement.csv")).toHaveCount(0);
   await expect(preview).toHaveCount(0);
   expect(unexpectedRequests).toEqual([]);
@@ -205,9 +205,9 @@ test("reviews matches, creates categories on confirmation, and retries the same 
   });
 
   await page.goto("/transactions");
-  await page.getByRole("button", { name: "Import CSV" }).click();
-  const dialog = page.getByRole("dialog", { name: "Import CSV Preview" });
-  await dialog.getByLabel("Statement CSV").setInputFiles({
+  await page.getByRole("button", { name: "Import Statement" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import Statement Preview" });
+  await dialog.getByLabel("Statement file").setInputFiles({
     name: "sample.csv", mimeType: "text/csv",
     buffer: Buffer.from([
       "Date,Description,Category,Debit,Credit,Currency",
@@ -238,8 +238,8 @@ test("reviews matches, creates categories on confirmation, and retries the same 
   const reviewsBeforeReopening = reviews;
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await page.getByRole("button", { name: "Import CSV" }).click();
-  await expect(dialog.getByLabel("Statement CSV")).toHaveCount(0);
+  await page.getByRole("button", { name: "Import Statement" }).click();
+  await expect(dialog.getByLabel("Statement file")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Retry Confirmation" }).click();
   expect(reviews).toBe(reviewsBeforeReopening);
   await expect(dialog.getByText("Import Complete")).toBeFocused();
@@ -290,9 +290,9 @@ test("a changed duplicate suggestion preserves exclusions and requires decisions
   });
 
   await page.goto("/transactions");
-  await page.getByRole("button", { name: "Import CSV" }).click();
-  const dialog = page.getByRole("dialog", { name: "Import CSV Preview" });
-  await dialog.getByLabel("Statement CSV").setInputFiles({
+  await page.getByRole("button", { name: "Import Statement" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import Statement Preview" });
+  await dialog.getByLabel("Statement file").setInputFiles({
     name: "statement.csv", mimeType: "text/csv",
     buffer: Buffer.from([
       "Date,Description,Category,Debit,Credit,Currency",
@@ -319,4 +319,72 @@ test("a changed duplicate suggestion preserves exclusions and requires decisions
   expect(confirmations.map(({ choices }) => choices.map(({ decision }) => decision))).toEqual([
     ["exclude", "match"], ["exclude", "add"],
   ]);
+});
+
+test("imports an unlocked or password-protected PDF without sending the file or password", async ({ page }) => {
+  await page.route("**/api/user-settings", (route) =>
+    route.fulfill({ json: { currency: "INR", statementImportEnabled: true, statementImportPaused: false } }));
+  await page.route("**/api/transactions-history?*", (route) => route.fulfill({ json: [] }));
+  const requests: string[] = [];
+  const rows = [
+    { line: 2, date: "2024-06-01", type: "income", amount: "5000.25", description: "Synthetic salary", category: "" },
+    { line: 3, date: "2024-06-02", type: "expense", amount: "350.00", description: "Synthetic cafe lunch", category: "" },
+    { line: 4, date: "2024-06-03", type: "expense", amount: "20.25", description: "Synthetic bus", category: "" },
+  ];
+  await page.route("**/api/statement-import", (route) => {
+    const { stage, ...body } = route.request().postDataJSON();
+    requests.push(stage);
+    if (stage === "review") {
+      expect(body).toEqual({ format: "pdf", currency: "INR", rows });
+      return route.fulfill({ json: { review: {
+        snapshot: "a".repeat(64), matches: { 3: { transactionId: "saved-csv-transaction" } },
+        categories: [{ name: "Salary", type: "income" }, { name: "Travel", type: "expense" }],
+      } } });
+    }
+    expect(body).toEqual({
+      format: "pdf", currency: "INR", rows, snapshot: "a".repeat(64), key: expect.any(String),
+      choices: [
+        { decision: "add", category: { name: "Salary", create: false } },
+        { decision: "match" },
+        { decision: "add", category: { name: "Travel", create: false } },
+      ],
+    });
+    return route.fulfill({ json: { result: { add: 2, match: 1, exclude: 0, income: "5000.25", expense: "20.25", net: "4980.00" } } });
+  });
+  await page.goto("/transactions");
+  const trigger = page.getByRole("button", { name: "Import Statement" });
+  const dialog = page.getByRole("dialog", { name: "Import Statement Preview" });
+  const file = dialog.getByLabel("Statement file");
+  const preview = dialog.getByRole("region", { name: "Statement preview" });
+
+  await trigger.click();
+  await file.setInputFiles({ name: "oversized.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) });
+  await expect(dialog.getByRole("alert")).toContainText("The PDF exceeds 5 MB");
+  await file.setInputFiles("tests/fixtures/statement.pdf");
+  await expect(preview).toContainText("3 valid · 0 with issues");
+  await expect(preview).toContainText("Synthetic cafe lunch");
+  await expect(dialog.getByLabel("PDF password")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(requests).toEqual([]);
+
+  await trigger.click();
+  await file.setInputFiles("tests/fixtures/statement-locked.pdf");
+  const password = dialog.getByLabel("PDF password");
+  await password.fill("wrong-password");
+  await dialog.getByRole("button", { name: "Unlock PDF" }).click();
+  await expect(dialog.getByText("Incorrect PDF password. Try again.")).toBeVisible();
+  await expect(password).toHaveValue("");
+  await password.fill("synthetic-test-pass");
+  await dialog.getByRole("button", { name: "Unlock PDF" }).click();
+  await expect(preview).toContainText("3 valid · 0 with issues");
+  await expect(dialog.getByLabel("PDF password")).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await dialog.getByRole("button", { name: "Review Transactions" }).click();
+  await dialog.getByLabel("Category for PDF page 1, transaction 1").selectOption({ label: "Salary" });
+  await dialog.getByLabel("Decision for PDF page 1, transaction 2").selectOption("match");
+  await dialog.getByLabel("Category for PDF page 2, transaction 3").selectOption({ label: "Travel" });
+  await dialog.getByRole("button", { name: "Confirm Import" }).click();
+  await expect(dialog.getByText("Import Complete")).toBeVisible();
+  expect(requests).toContain("review");
+  expect(requests.filter((stage) => stage === "confirm")).toHaveLength(1);
 });

@@ -3,7 +3,7 @@ import { currentUser } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
-  importTotals, knownCategory, MAX_IMPORT_DESCRIPTION, MAX_IMPORT_REQUEST_BYTES, MAX_IMPORT_ROWS, parseImportHistoryPage, suggestMatches,
+  importTotals, knownCategory, MAX_IMPORT_DESCRIPTION, MAX_IMPORT_REQUEST_BYTES, MAX_IMPORT_ROWS, MAX_PDF_IMPORT_ROWS, parseImportHistoryPage, suggestMatches,
   type ImportChoice, type ImportReview, type ImportRow, type SavedImportResult,
 } from "@/lib/import-review";
 import prisma from "@/lib/prisma";
@@ -22,7 +22,8 @@ const rowSchema = transactionSchema().extend({
 });
 
 const statementSchema = UpdateUserCurrencySchema.extend({
-  rows: z.array(rowSchema).min(1).max(MAX_IMPORT_ROWS)
+  format: z.literal("pdf").optional(),
+  rows: z.array(rowSchema).min(1).max(MAX_PDF_IMPORT_ROWS)
     .refine((rows) => rows.every((row, index) => !index || rows[index - 1].line < row.line)),
 });
 const requestSchema = z.discriminatedUnion("stage", [
@@ -34,7 +35,7 @@ const requestSchema = z.discriminatedUnion("stage", [
     choices: z.array(z.object({
       decision: z.enum(["add", "match", "exclude"]),
       category: z.object({ name: statementText, create: z.boolean() }).optional(),
-    })).max(MAX_IMPORT_ROWS),
+    })).max(MAX_PDF_IMPORT_ROWS),
   }),
 ]);
 
@@ -139,14 +140,17 @@ export async function POST(request: Request) {
     return failure("Could not read the review request. Reopen the statement and try again.", 400);
   }
   if (!parsed.success) {
-    return failure(`Review up to ${MAX_IMPORT_ROWS} valid rows at a time. Check the statement and try again.`, 400);
+    return failure(`Check the statement rows and try again.`, 400);
   }
 
   const data = parsed.data;
   const { currency, rows } = data;
+  const maxRows = data.format === "pdf" ? MAX_PDF_IMPORT_ROWS : MAX_IMPORT_ROWS;
+  if (rows.length > maxRows) return failure(`Review up to ${maxRows} rows at a time.`, 400);
+  const rowLabel = (line: number) => data.format === "pdf" ? `PDF transaction ${line - 1}` : `CSV line ${line}`;
   const amounts = transactionSchema(currency).shape.amount;
   const invalid = rows.find(({ amount }) => !amounts.safeParse(amount).success);
-  if (invalid) return failure(`Check the amount on CSV line ${invalid.line} for ${currency}.`, 400);
+  if (invalid) return failure(`Check the amount on ${rowLabel(invalid.line)} for ${currency}.`, 400);
   if (data.stage === "confirm" && data.choices.length !== rows.length) {
     return failure("Choose a decision for every row before confirming.", 400);
   }
@@ -191,7 +195,7 @@ export async function POST(request: Request) {
         if (decision === "match") {
           const match = review.matches[row.line];
           if (!match || ("line" in match && choices[match.line]?.decision !== "add")) {
-            return failure(`Review the match for CSV line ${row.line}. Keep its matching row or choose Keep Both.`, 400);
+            return failure(`Review the match for ${rowLabel(row.line)}. Keep its matching row or choose Keep Both.`, 400);
           }
         }
         if (decision !== "add") continue;
@@ -205,13 +209,13 @@ export async function POST(request: Request) {
             name: category.name, type: row.type, icon: row.type === "income" ? "💰" : "🏷️",
           });
           if (!parsedCategory.success) {
-            return failure(`Enter a category name of 3–20 characters for CSV line ${row.line}.`, 400);
+            return failure(`Enter a category name of 3–20 characters for ${rowLabel(row.line)}.`, 400);
           }
           resolved = parsedCategory.data;
           newCategories.set(JSON.stringify([row.type, resolved.name]), parsedCategory.data);
         }
         if (!resolved) {
-          return failure(`Choose an available category for CSV line ${row.line}.`, 409, review);
+          return failure(`Choose an available category for ${rowLabel(row.line)}.`, 409, review);
         }
         additions.push({
           date: new Date(row.date), type: row.type, amount: row.amount, description: row.description,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Upload } from "lucide-react";
@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Currencies } from "@/lib/currencies";
 import { statementAmountFormatter } from "@/lib/helpers";
-import { MAX_IMPORT_DESCRIPTION, MAX_IMPORT_ROWS, type ImportRow } from "@/lib/import-review";
+import { MAX_IMPORT_DESCRIPTION, MAX_IMPORT_ROWS, MAX_PDF_IMPORT_ROWS, type ImportRow } from "@/lib/import-review";
 import ConfirmStatement, { type PendingConfirmation } from "./ConfirmStatement";
 import StatementChoice from "./StatementChoice";
 import { useAuth } from "@clerk/nextjs";
@@ -36,6 +36,7 @@ import {
   previewStatement,
   readStatementCsv,
   suggestMapping,
+  statementLocation,
   type Mapping,
   type Statement,
 } from "@/lib/statement-import";
@@ -64,7 +65,7 @@ function StatementDialog() {
       <DialogTrigger asChild>
         <Button size="sm">
           <Upload aria-hidden="true" />
-          Import CSV
+          Import Statement
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -72,11 +73,11 @@ function StatementDialog() {
         onPointerDownOutside={(event) => event.preventDefault()}
       >
         <DialogHeader className="pr-12 text-left">
-          <DialogTitle className="text-balance">Import CSV Preview</DialogTitle>
-          <DialogDescription>Preview how PennyWise reads your statement. The CSV stays in this browser.</DialogDescription>
+          <DialogTitle className="text-balance">Import Statement Preview</DialogTitle>
+          <DialogDescription>Preview how PennyWise reads your statement. The statement file stays in this browser.</DialogDescription>
         </DialogHeader>
         {resume ? (
-          <ConfirmStatement rows={resume.rows} currency={resume.currency} saving={saving} setSaving={setSaving}
+          <ConfirmStatement rows={resume.rows} currency={resume.currency} rowPages={resume.rowPages} saving={saving} setSaving={setSaving}
             onPending={setPending} resume={resume} onBack={() => { setResume(undefined); setReviewing(false); }} />
         ) : (
           <StatementUpload reviewing={reviewing} setReviewing={setReviewing} saving={saving} setSaving={setSaving} onPending={setPending} />
@@ -102,25 +103,56 @@ function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending
   const fileId = useId();
   const hintId = useId();
   const readVersion = useRef(0);
+  const activeRead = useRef<AbortController>(null);
+  const passwordId = useId();
+  const passwordInput = useRef<HTMLInputElement>(null);
   const [upload, setUpload] = useState<{ statement: Statement; name: string; version: number }>();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<"CSV" | "PDF">();
+  const [locked, setLocked] = useState<{ file: File; message: string }>();
   const [error, setError] = useState("");
 
-  async function loadFile(file: File) {
+  useEffect(() => () => activeRead.current?.abort(), []);
+  useEffect(() => { if (locked) passwordInput.current?.focus(); }, [locked]);
+
+  async function loadFile(file: File, password?: string) {
     const version = ++readVersion.current;
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
     setUpload(undefined);
-    setLoading(true);
+    setLocked(undefined);
     setError("");
+    const pdf = /\.pdf$/i.test(file.name);
+    if (!pdf && !/\.csv$/i.test(file.name)) {
+      setLoading(undefined);
+      setError("Choose a PDF or a CSV file. Extract CSV files from archives first.");
+      return;
+    }
+    setLoading(pdf ? "PDF" : "CSV");
     try {
-      const statement = await readStatementCsv(file);
-      if (version === readVersion.current) setUpload({ statement, name: file.name, version });
+      let statement: Statement;
+      if (pdf) {
+        const { readStatementPdf, StatementPasswordRequired } = await import("@/lib/statement-pdf");
+        try {
+          statement = await readStatementPdf(file, password, controller.signal);
+        } catch (cause) {
+          if (cause instanceof StatementPasswordRequired) {
+            if (!controller.signal.aborted) setLocked({ file, message: cause.message });
+            return;
+          }
+          throw cause;
+        }
+      } else {
+        statement = await readStatementCsv(file);
+      }
+      if (!controller.signal.aborted) setUpload({ statement, name: file.name, version });
     } catch (cause) {
-      if (version === readVersion.current) {
+      if (!controller.signal.aborted) {
         setError(cause instanceof Error && cause.name === "Error"
-          ? cause.message : "Could not read this file. Choose the CSV again.");
+          ? cause.message : "Could not read this file. Choose the statement again.");
       }
     } finally {
-      if (version === readVersion.current) setLoading(false);
+      if (!controller.signal.aborted) setLoading(undefined);
     }
   }
 
@@ -133,15 +165,15 @@ function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending
   const currency = settings.data.currency;
   return (
     <div className="min-w-0 space-y-5">
-      <section hidden={reviewing} aria-label="Statement file" className="space-y-3 rounded-lg border bg-muted/30 p-3 sm:p-4">
+      <section hidden={reviewing} aria-label="Choose a statement" className="space-y-3 rounded-lg border bg-muted/30 p-3 sm:p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-52 space-y-2">
-            <Label htmlFor={fileId}>Statement CSV</Label>
+            <Label htmlFor={fileId}>Statement file</Label>
             <Input
               id={fileId}
               name="statement"
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,text/csv,.pdf,application/pdf"
               autoComplete="off"
               className="h-11 cursor-pointer"
               aria-describedby={hintId}
@@ -157,7 +189,9 @@ function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending
           <Button variant="outline" onClick={() => {
             const version = ++readVersion.current;
             setError("");
-            setLoading(false);
+            activeRead.current?.abort();
+            setLocked(undefined);
+            setLoading(undefined);
             const statement = parseStatementCsv([
               "Date,Description,Category,Debit,Credit,Currency",
               `2024-06-01,Salary,Salary,,50000,${currency}`,
@@ -171,12 +205,31 @@ function StatementUpload({ reviewing, setReviewing, saving, setSaving, onPending
           </Button>
         </div>
         <p id={hintId} className="text-sm text-muted-foreground">
-          Comma-separated UTF-8 with headers. Preview up to 1&nbsp;MB and 1,000 rows. Save up to {MAX_IMPORT_ROWS} rows per import. Account currency {currency}.
+          CSV up to 1&nbsp;MB or supported Axis Bank PDF up to 5&nbsp;MB, including password-protected PDFs.
+          Save up to {MAX_IMPORT_ROWS} CSV rows or {MAX_PDF_IMPORT_ROWS.toLocaleString()} PDF rows per import. Account currency {currency}.
         </p>
         {settings.isRefetchError && (
           <QueryError message={`Could not refresh account currency. The preview is using your last known currency (${currency}).`} retry={settings.refetch} />
         )}
-        {loading && <p role="status" className="text-sm">Reading CSV…</p>}
+        {loading && <p role="status" className="text-sm">Reading {loading}…</p>}
+        {locked && (
+          <form className="space-y-2" onSubmit={(event) => {
+            event.preventDefault();
+            const input = passwordInput.current;
+            if (!input?.value) return;
+            const password = input.value;
+            input.value = "";
+            void loadFile(locked.file, password);
+          }}>
+            <p id={`${passwordId}-hint`} role="status" className="text-sm">{locked.message}</p>
+            <Label htmlFor={passwordId}>PDF password</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input ref={passwordInput} id={passwordId} type="password" autoComplete="off" required
+                aria-describedby={`${passwordId}-hint`} className="min-w-0 flex-1 basis-40" />
+              <Button type="submit" variant="outline">Unlock PDF</Button>
+            </div>
+          </form>
+        )}
         {error && <p id={`${fileId}-error`} role="alert" className="text-sm font-medium text-destructive">{error}</p>}
         {upload && (
           <p role="status" className="text-sm [overflow-wrap:anywhere]">
@@ -259,7 +312,7 @@ function StatementReview({ statement, currency, canReview, paused, setReviewing,
   }, [statement, mapping, mappingIssue, mode, dateOrder, amountFormat, direction, needsCurrency, fallbackCurrency, currency]);
 
   if (review) {
-    return <ConfirmStatement rows={review.rows} currency={review.currency} saving={saving} setSaving={setSaving} onPending={onPending}
+    return <ConfirmStatement rows={review.rows} currency={review.currency} rowPages={statement.rowPages} saving={saving} setSaving={setSaving} onPending={onPending}
       onBack={() => {
         setReview(undefined);
         setReviewing(false);
@@ -267,16 +320,17 @@ function StatementReview({ statement, currency, canReview, paused, setReviewing,
       }} />;
   }
 
+  const pdf = Boolean(statement.rowPages);
   const overlong = preview?.rows.find((row) => [row.description, row.category].some((text) => text.length > MAX_IMPORT_DESCRIPTION));
   const reviewIssue = !preview ? ""
-    : preview.rows.length > MAX_IMPORT_ROWS ? `Split the CSV into files of up to ${MAX_IMPORT_ROWS} rows to save them.`
+    : !pdf && preview.rows.length > MAX_IMPORT_ROWS ? `Split the CSV into files of up to ${MAX_IMPORT_ROWS} rows to save them.`
     : preview.validCount !== preview.rows.length ? "Resolve the row issues before reviewing what to save."
-    : overlong ? `Shorten the description or category on CSV line ${overlong.line} to ${MAX_IMPORT_DESCRIPTION} characters or fewer.`
+    : overlong ? `Shorten the description or category on ${statementLocation(overlong.line, statement.rowPages)} to ${MAX_IMPORT_DESCRIPTION} characters or fewer.`
     : "";
 
   return (
     <>
-      <fieldset className="min-w-0 space-y-3">
+      {!pdf && <fieldset className="min-w-0 space-y-3">
         <legend className="text-balance text-base font-semibold">Column Mapping</legend>
         <p className="text-sm text-muted-foreground">Review the suggested columns. Use raw amounts from the CSV.</p>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -319,8 +373,8 @@ function StatementReview({ statement, currency, canReview, paused, setReviewing,
             </StatementChoice>
           ))}
         </div>
-      </fieldset>
-      <fieldset className="min-w-0 space-y-3">
+      </fieldset>}
+      {!pdf && <fieldset className="min-w-0 space-y-3">
         <legend className="text-balance text-base font-semibold">Statement Formats</legend>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <StatementChoice label="Date order" value={order} onChange={(value) => { setOrder(value); setPage(0); }}>
@@ -356,14 +410,14 @@ function StatementReview({ statement, currency, canReview, paused, setReviewing,
           )}
         </div>
         {!needsCurrency && statementCurrency && <p className="text-sm text-muted-foreground">Statement currency {statementCurrency}</p>}
-      </fieldset>
+      </fieldset>}
       {!preview ? (
         <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">
           {mappingIssue || "Complete the statement formats above to see parsed transactions and totals."}
         </p>
       ) : (
         <>
-          <PreviewRows preview={preview} currency={currency} page={requestedPage} setPage={setPage} />
+          <PreviewRows preview={preview} currency={currency} page={requestedPage} setPage={setPage} rowPages={statement.rowPages} />
           {paused ? <p role="status" className="text-sm text-muted-foreground">{importPausedMessage}</p> :
             !canReview ? <p className="text-sm text-muted-foreground">Saving statements is available to pilot accounts.</p> :
             reviewIssue ? <p role="status" className="text-sm text-muted-foreground">{reviewIssue}</p> : (
@@ -381,11 +435,12 @@ function StatementReview({ statement, currency, canReview, paused, setReviewing,
   );
 }
 
-function PreviewRows({ preview, currency, page, setPage }: {
+function PreviewRows({ preview, currency, page, setPage, rowPages }: {
   preview: ReturnType<typeof previewStatement>;
   currency: string;
   page: number;
   setPage: (page: number) => void;
+  rowPages?: number[];
 }) {
   const { rows, totals, validCount } = preview;
   const format = statementAmountFormatter(currency);
@@ -416,7 +471,7 @@ function PreviewRows({ preview, currency, page, setPage }: {
         <Table aria-label="Parsed statement rows" role="table" className="block table-fixed sm:table">
           <TableHeader role="rowgroup" className="sr-only bg-muted/50 sm:not-sr-only">
             <TableRow role="row">
-              <TableHead scope="col" className="w-16 px-2">CSV Line</TableHead>
+              <TableHead scope="col" className="w-16 px-2">{rowPages ? "PDF Page" : "CSV Line"}</TableHead>
               <TableHead scope="col" className="w-28 px-2">Date</TableHead>
               <TableHead scope="col" className="px-2">Description</TableHead>
               <TableHead scope="col" className="w-1/5 px-2">Category</TableHead>
@@ -428,7 +483,7 @@ function PreviewRows({ preview, currency, page, setPage }: {
             {rows.slice(first, last).map((row) => (
               <Fragment key={row.line}>
                 <TableRow role="row" className="grid grid-cols-2 gap-2 px-3 py-2 sm:table-row">
-                  <PreviewCell label="CSV Line">{row.line}</PreviewCell>
+                  <PreviewCell label={rowPages ? "PDF Page" : "CSV Line"}>{rowPages ? rowPages[row.line - 2] : row.line}</PreviewCell>
                   <PreviewCell label="Date">{row.date ? <time dateTime={row.date}>{row.date}</time> : row.sourceDate || "—"}</PreviewCell>
                   <PreviewCell label="Description">{row.description || "—"}</PreviewCell>
                   <PreviewCell label="Category">{row.category || "—"}</PreviewCell>
@@ -440,7 +495,7 @@ function PreviewRows({ preview, currency, page, setPage }: {
                 {row.errors.length > 0 && (
                   <TableRow role="row" className="block bg-muted/30 sm:table-row">
                     <TableCell role="cell" colSpan={6} className="block px-3 py-2 text-sm text-destructive sm:table-cell">
-                      CSV line {row.line}. {row.errors.join(" ")}
+                      {statementLocation(row.line, rowPages)}. {row.errors.join(" ")}
                     </TableCell>
                   </TableRow>
                 )}

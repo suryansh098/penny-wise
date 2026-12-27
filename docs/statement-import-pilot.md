@@ -8,7 +8,7 @@ Run `npm test` with `PENNYWISE_TEST_DATABASE_URL` pointing to a disposable local
 
 The local PostgreSQL 18.3 rehearsal measured 40 ms from review through the dashboard report, including the confirmation retry. The same rows took 320 ms through 100 sequential manual writes and the dashboard report. These server-side timings exclude time entering or reviewing rows.
 
-In the browser, open Transactions and choose Import CSV, then Try Sample. Keep both café purchases and exclude the savings transfer. In an empty INR account the dashboard for June 2024 should show ₹50,000 income, ₹700 spending and a ₹49,300 net change. Compare those figures with Import History and Export CSV from the saved batch. Remove one imported café purchase and confirm that the dashboard, export and remaining count reflect the deletion while the original import totals still show ₹700.
+In the browser, open Transactions and choose Import Statement, then Try Sample. Keep both café purchases and exclude the savings transfer. In an empty INR account the dashboard for June 2024 should show ₹50,000 income, ₹700 spending and a ₹49,300 net change. Compare those figures with Import History and Export CSV from the saved batch. Remove one imported café purchase and confirm that the dashboard, export and remaining count reflect the deletion while the original import totals still show ₹700.
 
 ## Run the opt-in pilot
 

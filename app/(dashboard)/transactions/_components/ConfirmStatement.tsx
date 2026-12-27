@@ -9,6 +9,7 @@ import { statementAmountFormatter } from "@/lib/helpers";
 import {
   importTotals, knownCategory, MAX_IMPORT_REQUEST_BYTES, type ImportChoice, type ImportResult, type ImportReview, type ImportRow,
 } from "@/lib/import-review";
+import { statementLocation } from "@/lib/statement-import";
 import { invalidateFinancialQueries } from "@/lib/queries";
 import { CreateCategorySchema } from "@/schema/category";
 import type { TransactionType } from "@/lib/types";
@@ -18,6 +19,7 @@ const PAGE_SIZE = 10;
 export type PendingConfirmation = {
   body: string;
   rows: ImportRow[];
+  rowPages?: number[];
   currency: string;
   review: ImportReview;
   choices: Partial<Record<number, ImportChoice>>;
@@ -36,8 +38,8 @@ async function send(body: string, signal?: AbortSignal): Promise<ImportResponse 
   return { ...await response.json() as ImportResponse, status: response.status };
 }
 
-export default function ConfirmStatement({ rows, currency, saving, setSaving, onBack, onPending, resume }: {
-  rows: ImportRow[]; currency: string; saving: boolean; setSaving: (saving: boolean) => void; onBack: () => void;
+export default function ConfirmStatement({ rows, currency, rowPages, saving, setSaving, onBack, onPending, resume }: {
+  rows: ImportRow[]; currency: string; rowPages?: number[]; saving: boolean; setSaving: (saving: boolean) => void; onBack: () => void;
   onPending: (pending?: PendingConfirmation) => void; resume?: PendingConfirmation;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -52,7 +54,7 @@ export default function ConfirmStatement({ rows, currency, saving, setSaving, on
     refetchOnReconnect: false,
     retry: false,
     queryFn: async ({ signal }) => {
-      const reply = await send(JSON.stringify({ stage: "review", currency, rows }), signal);
+      const reply = await send(JSON.stringify({ stage: "review", currency, rows, format: rowPages ? "pdf" : undefined }), signal);
       if (!reply.review) {
         if (reply.status === 412 || reply.status === 423) void client.invalidateQueries({ queryKey: ["userSettings"] });
         throw new Error(reply.error || "Could not check for matches. Try again.");
@@ -74,7 +76,7 @@ export default function ConfirmStatement({ rows, currency, saving, setSaving, on
         </div>
       )}
       {review && !lookup.isFetching && (
-        <Decisions rows={rows} currency={currency} initialReview={review} saving={saving} setSaving={setSaving}
+        <Decisions rows={rows} currency={currency} rowPages={rowPages} initialReview={review} saving={saving} setSaving={setSaving}
           onBack={onBack} onPending={onPending} resume={resume} />
       )}
       {!review && <Button variant="outline" onClick={onBack}>Back to Preview</Button>}
@@ -82,8 +84,8 @@ export default function ConfirmStatement({ rows, currency, saving, setSaving, on
   );
 }
 
-function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, onPending, resume }: {
-  rows: ImportRow[]; currency: string; initialReview: ImportReview;
+function Decisions({ rows, currency, rowPages, initialReview, saving, setSaving, onBack, onPending, resume }: {
+  rows: ImportRow[]; currency: string; rowPages?: number[]; initialReview: ImportReview;
   saving: boolean; setSaving: (saving: boolean) => void; onBack: () => void;
   onPending: (pending?: PendingConfirmation) => void; resume?: PendingConfirmation;
 }) {
@@ -169,22 +171,23 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
     if (submitting.current) return;
     if (!retryBody && missing.length) {
       setPage(Math.floor(rows.indexOf(missing[0]) / PAGE_SIZE));
-      setError(`Choose a decision and, if adding, a category for CSV line ${missing[0].line}.`);
       const { line } = missing[0];
+      const location = statementLocation(line, rowPages);
+      setError(`Choose a decision and, if adding, a category for ${location}.`);
       const field = choices[line] ? "category" : "decision";
       requestAnimationFrame(() => rowsList.current?.querySelector<HTMLSelectElement>(
-        `[name="${field}-for-csv-line-${line}"]`,
+        `[name="${field}-for-${location.toLowerCase().replace(/[^a-z0-9]+/g, "-")}"]`,
       )?.focus());
       return;
     }
 
     const body = retryBody || JSON.stringify({
-      stage: "confirm", currency, rows, snapshot: review.snapshot, key: crypto.randomUUID(),
+      stage: "confirm", currency, rows, format: rowPages ? "pdf" : undefined, snapshot: review.snapshot, key: crypto.randomUUID(),
       choices: rows.map(({ line }) => choices[line]),
     });
     function retainRetry(keep: boolean) {
       setRetryBody(keep ? body : "");
-      onPending(keep ? { body, rows, currency, review, choices, drafts } : undefined);
+      onPending(keep ? { body, rows, rowPages, currency, review, choices, drafts } : undefined);
     }
 
     submitting.current = true;
@@ -292,6 +295,7 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
         <p className="sr-only" role="status">{notice}</p>
         <ol ref={rowsList} aria-label="Rows to review" className="divide-y overflow-hidden rounded-lg border">
           {rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row) => {
+            const location = statementLocation(row.line, rowPages);
             const choice = choices[row.line];
             const match = review.matches[row.line];
             const canMatch = match && (!("line" in match) || choices[match.line]?.decision === "add");
@@ -300,17 +304,17 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
             return (
               <li key={row.line} className="grid min-w-0 gap-3 p-3 sm:grid-cols-2">
                 <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-                  <p className="text-sm text-muted-foreground">CSV line {row.line} · <time dateTime={row.date}>{dateFormat.format(new Date(row.date))}</time></p>
+                  <p className="text-sm text-muted-foreground">{location} · <time dateTime={row.date}>{dateFormat.format(new Date(row.date))}</time></p>
                   <p className="font-medium">{row.description || "No description"}</p>
                   <p className="text-sm tabular-nums">{row.type === "income" ? "Income" : "Expense"} · {format((row.amount.includes(".") ? row.amount : `${row.amount}.00`) as `${number}`)}</p>
                   {match && <p className="text-sm text-muted-foreground">
-                    Same date, type, amount and description as {"line" in match ? `CSV line ${match.line}.` : "a saved transaction."}
-                    {!canMatch && " Keep the matching CSV row to approve this suggestion."}
+                    Same date, type, amount and description as {"line" in match ? `${statementLocation(match.line, rowPages)}.` : "a saved transaction."}
+                    {!canMatch && " Keep the matching statement row to approve this suggestion."}
                   </p>}
                   {row.category && <p className="text-sm text-muted-foreground">CSV category {row.category}</p>}
                 </div>
                 <div className="grid min-w-0 content-start gap-2">
-                  <StatementChoice label="Decision" accessibleLabel={`Decision for CSV line ${row.line}`} value={choice?.decision ?? ""}
+                  <StatementChoice label="Decision" accessibleLabel={`Decision for ${location}`} value={choice?.decision ?? ""}
                     onChange={(value) => changeDecision(row, value as ImportChoice["decision"] | "")}>
                     {(match || !choice) && <option value="">Choose a decision</option>}
                     <option value="add">{match ? "Keep Both" : "Add Transaction"}</option>
@@ -318,7 +322,7 @@ function Decisions({ rows, currency, initialReview, saving, setSaving, onBack, o
                     <option value="exclude">Exclude Row</option>
                   </StatementChoice>
                   {choice?.decision === "add" && (
-                    <StatementChoice label="Category" accessibleLabel={`Category for CSV line ${row.line}`}
+                    <StatementChoice label="Category" accessibleLabel={`Category for ${location}`}
                       value={choice.category ? JSON.stringify(choice.category) : ""}
                       onChange={(value) => setChoices({ ...choices, [row.line]: { ...choice, category: categories.find(
                         (category) => JSON.stringify(category) === value,

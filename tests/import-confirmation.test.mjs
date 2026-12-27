@@ -151,11 +151,11 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       assert.equal((await settings(other)).currencyLocked, false);
     });
 
-    await t.test("rejects invalid normalized data and caps confirmations at 100 rows", async () => {
+    await t.test("rejects invalid normalized data and CSV imports above 300 rows", async () => {
       const payload = { stage: "review", currency: "INR", rows: [{ ...cafe, date: "2024-02-30" }] };
       assert.equal((await request(payload)).status, 400);
       assert.equal((await request({ ...payload, rows: [{ ...cafe, description: "x".repeat(513) }] })).status, 400);
-      assert.equal((await request({ ...payload, rows: Array.from({ length: 101 }, (_, index) => ({ ...cafe, line: index + 2 })) })).status, 400);
+      assert.equal((await request({ ...payload, rows: Array.from({ length: 301 }, (_, index) => ({ ...cafe, line: index + 2 })) })).status, 400);
       assert.equal((await request({ ...payload, padding: "x".repeat(512 * 1024) })).status, 413);
     });
 
@@ -250,6 +250,39 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       const resumed = await request(fresh);
       assert.equal(resumed.status, 200);
       assert.equal((await resumed.json()).result.add, 1);
+    });
+
+    await t.test("saves an entire 300-row monthly CSV in a single import", async () => {
+      const statement = Array.from({ length: 300 }, (_, index) => ({
+        ...cafe, line: index + 2, date: `2026-11-${String((index % 30) + 1).padStart(2, "0")}`,
+        amount: "1.25", description: `Monthly CSV transaction ${index + 1}`,
+      }));
+      const preview = await review(statement);
+      const saved = await request(confirm(statement, preview.snapshot, statement.map(() => add)));
+      assert.equal(saved.status, 200);
+      const { result, batchId } = await saved.json();
+      assert.equal(result.add, 300);
+      assert.equal(result.expense, "375.00");
+      assert.equal(await prisma.transaction.count({ where: { userId: user, importBatchId: batchId } }), 300);
+    });
+
+    await t.test("a 1,020-row PDF uses the shared atomic confirmation and matches a CSV overlap", async () => {
+      const statement = Array.from({ length: 1020 }, (_, index) => ({
+        ...cafe, line: index + 2, date: "2026-12-01", amount: "0.01", description: `Synthetic PDF row ${index + 1}`,
+      }));
+      const response = await request({ stage: "review", format: "pdf", currency: "INR", rows: statement });
+      assert.equal(response.status, 200);
+      const { review: pdf } = await response.json();
+      const body = { ...confirm(statement, pdf.snapshot, statement.map(() => add)), format: "pdf" };
+      const saved = await request(body);
+      assert.equal(saved.status, 200);
+      const { result, batchId } = await saved.json();
+      assert.equal(result.add, 1020);
+      assert.equal(result.expense, "10.20");
+      assert.equal(await prisma.transaction.count({ where: { userId: user, importBatchId: batchId } }), 1020);
+      assert.deepEqual(await (await request(body)).json(), { result, batchId });
+      const csv = await review([statement[0]]);
+      assert.equal(typeof csv.matches[2].transactionId, "string");
     });
   } finally {
     await prisma.$transaction([

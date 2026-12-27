@@ -100,7 +100,11 @@ export async function readStatementCsv(file: File) {
   return parseStatementCsv(text);
 }
 
-export type Statement = ReturnType<typeof parseStatementCsv>;
+export type Statement = ReturnType<typeof parseStatementCsv> & { rowPages?: number[] };
+
+export function statementLocation(line: number, pages?: number[]) {
+  return pages ? `PDF page ${pages[line - 2]}, transaction ${line - 1}` : `CSV line ${line}`;
+}
 
 const aliases = {
   date: ["date", "transactiondate", "postingdate", "posteddate", "valuedate"],

@@ -94,7 +94,7 @@ function SavedImports({ page }: { page: number }) {
           <CardContent className="space-y-1 p-4 sm:p-5">
             <h2 className="font-medium">No imports yet</h2>
             <p className="text-sm text-muted-foreground">
-              Confirmed CSV imports will appear here. To preview a statement, open Transactions and choose Import CSV.
+              Confirmed statement imports will appear here. To preview a statement, open Transactions and choose Import Statement.
             </p>
           </CardContent>
         </Card>
