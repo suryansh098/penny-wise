@@ -1,7 +1,8 @@
 import { minorUnitsText } from "@/lib/statement-import";
 import type { TransactionType } from "@/lib/types";
 
-export const MAX_IMPORT_ROWS = 100;
+export const MAX_IMPORT_ROWS = 300;
+export const MAX_PDF_IMPORT_ROWS = 1500;
 export const MAX_IMPORT_DESCRIPTION = 512;
 export const MAX_IMPORT_REQUEST_BYTES = 512 * 1024;
 
