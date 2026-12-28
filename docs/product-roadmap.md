@@ -14,7 +14,7 @@ Build PennyWise for individuals managing their own income, spending and savings.
 
 ## What PennyWise already does
 
-At local checkpoint `b4c3436` on `dev`, the [v0.2.0 app](../README.md) records income and expenses, groups spending by category, shows history and exports CSV files. The [write path](../app/%28dashboard%29/_actions/transactions.ts) updates transactions and daily and monthly totals together. The [CI workflow](../.github/workflows/ci-cd.yml) runs lint and tests with PostgreSQL before deploying master to Vercel. The checkpoint passed lint, type checking and ten tests. The local PostgreSQL integration test was skipped. Live usage and deployment health remain unverified.
+At local checkpoint `b4c3436` on `dev`, the [v0.2.0 app](../README.md) records income and expenses, groups spending by category, shows history and exports CSV files. The [write path](../app/%28dashboard%29/_actions/transactions.ts) updates transactions and daily and monthly totals together. The [CI workflow](../.github/workflows/ci-cd.yml) runs lint and tests with PostgreSQL before deploying master to Vercel. The checkpoint passed lint, type checking and ten tests. The local PostgreSQL integration test was skipped at that checkpoint. Since then, [Phase 1D deployed successfully](https://github.com/suryansh098/penny-wise/actions/runs/52158061060/attempts/2), and a synthetic password-protected PDF was saved and reconciled in production Import History on a pilot test account. Group pilot results are pending.
 
 The [repository owner’s profile](https://github.com/suryansh098) highlights file processing, PostgreSQL and AWS serverless work. A statement importer makes that experience visible to a reviewer. A monthly spending plan gives people a reason to return after they import.
 
@@ -24,9 +24,9 @@ The [repository owner’s profile](https://github.com/suryansh098) highlights fi
 
 | Release | User outcome | What to demonstrate |
 | --- | --- | --- |
-| 1A · Preview | Check how PennyWise reads a CSV | Resolved date and amount formats with no writes |
-| 1B · Confirm | Keep real purchases and exclude duplicate entries | Retry and rollback tests in PostgreSQL |
-| 1C · History | Trace a report back to its import | Reconciled totals and pilot results |
+| 1A · Preview (complete) | Check how PennyWise reads a CSV | Resolved date and amount formats with no writes |
+| 1B · Confirm (complete) | Keep real purchases and exclude duplicate entries | Retry and rollback tests in PostgreSQL |
+| 1C · History (implementation complete) | Trace a report back to its import | Reconciled totals on synthetic statements |
 | 1D · PDF import (complete) | Import a supported PDF, including one that requires a password | Matching totals for unlocked and password-protected PDFs |
 | 2 · Budgets | See how much is left by category | A migration that preserves historical totals |
 | 3 · Scheduled bills | See upcoming payments and match posted ones | A bill counted once even across two tabs |
@@ -39,28 +39,29 @@ The [repository owner’s profile](https://github.com/suryansh098) highlights fi
 
 **Import limits.** Save up to 300 transactions per CSV import and 1,500 per supported PDF import. A PostgreSQL integration test verifies that a 300-transaction monthly CSV saves in a single batch.
 
-#### 1A · Preview a statement
+#### 1A · Preview a statement (complete)
 
-- [ ] Add **Import CSV** beside **Export CSV** on Transactions. Make import available even when the table is empty. Offer a synthetic example. Parse locally within size and row limits and show actionable errors before saving anything.
-- [ ] Suggest mappings for common headings such as Date, Narration, Description, Debit and Credit. Support one signed amount or separate inflow and outflow columns, plus PennyWise’s own amount and type fields. Use the raw amount, ignore formatted display values and retain exact decimals.
-- [ ] Preview the parsed dates, categories and totals. Require a choice when the date order, currency or amount direction is unclear. Flag currency conflicts and impossible values. Test a first-time user, a malformed file and both bank layouts. Cancelling must leave no records.
+- [x] Offer CSV through **Import Statement** on Transactions and keep **Export CSV** available. Make import available even when the table is empty. Offer a synthetic example. Parse locally within size and row limits and show actionable errors before saving anything.
+- [x] Suggest mappings for common headings such as Date, Narration, Description, Debit and Credit. Support one signed amount or separate inflow and outflow columns, plus PennyWise’s own amount and type fields. Use the raw amount, ignore formatted display values and retain exact decimals.
+- [x] Preview the parsed dates, categories and totals. Require a choice when the date order, currency or amount direction is unclear. Flag currency conflicts and impossible values. Test a first-time user, a malformed file and both bank layouts. Cancelling must leave no records.
 
-#### 1B · Review and save
+#### 1B · Review and save (complete)
 
-- [ ] Map known categories by name and transaction type. Allow bulk assignment or creation for unmatched rows, saving new categories only on confirmation. Let the user exclude their own transfers. Recompute totals from selected rows.
-- [ ] Check for matches within the file and against the signed-in user’s records. Compare date, direction, exact amount and description. Show the reason for each suggestion. Each saved entry can match at most one incoming row in a batch.
-- [ ] Let users approve suggestions in bulk or choose **Keep both** for individual purchases. Show the number of rows to add, match and exclude, with the resulting totals. Require explicit confirmation before saving. If another import changes a proposed match, refresh the affected decisions before committing.
+- [x] Map known categories by name and transaction type. Allow bulk assignment or creation for unmatched rows, saving new categories only on confirmation. Let the user exclude their own transfers. Recompute totals from selected rows.
+- [x] Check for matches within the file and against the signed-in user’s records. Compare date, direction, exact amount and description. Show the reason for each suggestion. Each saved entry can match at most one incoming row in a batch.
+- [x] Let users approve suggestions in bulk or choose **Keep both** for individual purchases. Show the number of rows to add, match and exclude, with the resulting totals. Require explicit confirmation before saving. If another import changes a proposed match, refresh the affected decisions before committing.
 
 **Duplicate review example.** A user has already logged one ₹350 café purchase. The statement lists two real ₹350 purchases at that café on the same day. Suggest matching one row to the existing entry and adding the second. After the user confirms, the two purchases should total ₹700. Retrying the confirmation must leave that total unchanged.
 
-- [ ] Validate selected rows again on the server and recheck for changes since preview. Reuse the manual entry rules within one database transaction. Write the import, selected transactions and grouped daily and monthly changes together. Do not call the current single-entry action in a loop because each call commits independently.
-- [ ] Limit batch size using measured processing time and request size. Keep raw files in the browser and keep transaction values and descriptions out of logs. Enforce user ownership on every read and write.
-- [ ] Keep a batch record with a unique key per user and confirmation. Return the saved result when the same request arrives again. Reject reuse of a key with different contents. Treat a fresh upload as a new review. Test two simultaneous submissions and a lost response followed by a retry.
+- [x] Validate selected rows again on the server and recheck for changes since preview. Reuse the manual entry rules within one database transaction. Write the import, selected transactions and grouped daily and monthly changes together. Do not call the current single-entry action in a loop because each call commits independently.
+- [x] Limit batch size using measured processing time and request size. Keep raw files in the browser and keep transaction values and descriptions out of logs. Enforce user ownership on every read and write.
+- [x] Keep a batch record with a unique key per user and confirmation. Return the saved result when the same request arrives again. Reject reuse of a key with different contents. Treat a fresh upload as a new review. Test two simultaneous submissions and a lost response followed by a retry.
 
-#### 1C · Find and verify imports
+#### 1C · Find and verify imports (implementation complete)
 
-- [ ] Show import history with the import date, statement period, original counts, exclusions and totals. Link each batch to its remaining transactions. Preserve manual entries without a batch. Refresh the dashboard and offer **View imported transactions** even when the dates fall outside the current filter.
-- [ ] Pilot the complete flow on synthetic statements, then with a small opt-in group. Measure completion, corrections and time to a usable report. Pause imports if totals differ and keep manual entry available.
+- [x] Show import history with the import date, statement period, original counts, exclusions and totals. Link each batch to its remaining transactions. Preserve manual entries without a batch. Refresh the dashboard and offer **View imported transactions** even when the dates fall outside the current filter.
+- [x] Reconcile the full import flow with synthetic statements. Verify the pause control, including that manual entry and import history remain available when saving is paused.
+- [ ] Run the small opt-in group pilot and record completion, corrections, and time to a usable report. Keep manual entry available and pause imports if totals differ without explanation. Follow the [pilot runbook](./statement-import-pilot.md).
 
 **Release check.** Import 100 synthetic rows with two genuine identical purchases. Both should remain. Retry after a simulated lost response and verify that the count stays at 100. Interrupt a new batch halfway and verify zero partial writes. Compare the dashboard, history and export totals. Measure time to first usable report against manual entry.
 
@@ -120,9 +121,11 @@ The browser sends normalized fields for matching and selected rows for confirmat
 
 ## How to release and demonstrate each phase
 
-- [ ] Extend existing checks with pull request type checking, a production build using test configuration and a browser test for the main task. Include keyboard navigation, a phone viewport and a second user with no access to the first user’s data.
-- [ ] Rehearse schema changes on a restored test database. Compare counts and totals, test rollback and keep the previous app compatible during rollout. Start with a small pilot. Disable new writes on any unexplained mismatch and reconcile affected records before reopening.
-- [ ] Record failure counts and timings without transaction details. Name an owner and response for each alert. Compare pilot task completion and errors with the previous release before widening access.
+- [x] Run pull request type checking, a production build with test configuration, and Phase 1 browser and database tests. Coverage includes keyboard navigation, a phone viewport, and isolation between two users. Keep this coverage as later phases add their own main tasks.
+- [x] Rehearse the Phase 1 schema upgrade against synthetic pre-upgrade data. Verify that existing counts and totals survive, simulate a failed import to check rollback, and verify that the pause guard blocks writes from older app versions.
+- [ ] Rehearse future schema changes on a restored test database before rollout. Compare counts and totals, test rollback and keep the previous app compatible. Start with a small pilot. Disable new writes on any unexplained mismatch and reconcile affected records before reopening.
+- [x] Log statement import outcomes and timings without transaction details.
+- [ ] Name an owner and response for each alert. Compare pilot task completion and errors with the previous release before widening access.
 - [ ] For the portfolio, publish a short demo with synthetic data, one design decision and its rejected alternative, a reproducible failure test and measured results. Start in Next.js and PostgreSQL. Add a background worker only when measured file sizes or processing times justify it.
 
 ## Prioritized follow-up ideas
