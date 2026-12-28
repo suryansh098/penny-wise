@@ -60,6 +60,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                 return (
                   <CommandItem
                     key={option.value}
+                    className="min-h-11 lg:[@media(pointer:fine)]:min-h-8"
                     onSelect={() => {
                       if (isSelected) {
                         selectedValues.delete(option.value);
@@ -93,7 +94,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                 <CommandGroup>
                   <CommandItem
                     onSelect={() => column?.setFilterValue(undefined)}
-                    className="justify-center text-center"
+                    className="min-h-11 justify-center text-center lg:[@media(pointer:fine)]:min-h-8"
                   >
                     Clear filters
                   </CommandItem>

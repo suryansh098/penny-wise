@@ -31,7 +31,7 @@ export function DataTablePagination<TData>({
             table.setPageSize(Number(value));
           }}
         >
-          <SelectTrigger aria-label="Rows per page" className="h-11 w-auto gap-2 md:h-9">
+          <SelectTrigger aria-label="Rows per page" className="h-11 w-auto gap-2 md:[@media(pointer:fine)]:h-9">
             <SelectValue /> <span className="text-muted-foreground">rows</span>
           </SelectTrigger>
           <SelectContent side="top">

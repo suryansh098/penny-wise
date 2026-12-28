@@ -35,7 +35,8 @@ test("downloads every transaction in the selected import across table pages", as
   await expect(page.getByText("Batch row 11", { exact: true })).toHaveCount(0);
 
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export CSV" }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Export CSV" }).click();
   const download = await downloaded;
   const { headings, rows } = parseStatementCsv(await readFile(await download.path(), "utf8"));
   const description = headings.indexOf("description");
@@ -102,7 +103,9 @@ test("a first-time user can resolve, review, and cancel a local CSV preview", as
 
   await page.goto("/transactions");
   await expect(page.getByText("No transactions found")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Export CSV" })).toBeDisabled();
+  await page.keyboard.press("Escape");
   const trigger = page.getByRole("button", { name: "Import Statement" });
   await trigger.focus();
   await page.keyboard.press("Enter");
@@ -172,7 +175,7 @@ test("reviews matches, creates categories on confirmation, and retries the same 
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const confirmations: unknown[] = [];
   const batchId = "0723a7a5-3030-472d-8861-5fc5d060a0a5";
-  const result = { add: 2, match: 1, exclude: 1, income: "50000.00", expense: "350.00", net: "49650.00",
+  const result = { sourceFormat: "csv", add: 2, match: 1, exclude: 1, income: "50000.00", expense: "350.00", net: "49650.00",
     statementPeriod: { from: "2024-06-01", to: "2024-06-03" } };
   let reviews = 0;
   await page.route("**/api/user-settings", (route) => route.fulfill({ json: { currency: "INR", statementImportEnabled: true } }));
@@ -257,8 +260,9 @@ test("reviews matches, creates categories on confirmation, and retries the same 
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`/transactions/imports/${batchId}`);
   await expect(page.getByRole("table", { name: "Transactions" }).getByText("Café")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Export CSV" })).toBeEnabled();
-  await page.getByRole("link", { name: "Import History" }).click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Export CSV" })).toBeEnabled();
+  await page.getByRole("menuitem", { name: "Import History" }).click();
   await page.setViewportSize({ width: 375, height: 667 });
   await expect(page.getByRole("heading", { name: "Import History" })).toBeVisible();
   const batch = page.getByRole("list", { name: "Saved imports" }).getByRole("listitem");
@@ -326,6 +330,16 @@ test("imports an unlocked or password-protected PDF without sending the file or 
     route.fulfill({ json: { currency: "INR", statementImportEnabled: true, statementImportPaused: false } }));
   await page.route("**/api/transactions-history?*", (route) => route.fulfill({ json: [] }));
   const requests: string[] = [];
+  const batchId = "0723a7a5-3030-472d-8861-5fc5d060a0a5";
+  const result = { sourceFormat: "pdf", add: 2, match: 1, exclude: 0, income: "5000.25", expense: "20.25", net: "4980.00" };
+  await page.route("**/api/statement-import?page=1", (route) => route.fulfill({ json: {
+    hasNext: false,
+    batches: [
+      { id: batchId, createdAt: "2026-12-24T10:00:00Z", currency: "INR", result, remaining: 2 },
+      { id: "5cc4b136-3ea0-4cc7-a889-9d9215b52d6c", createdAt: "2026-12-23T10:00:00Z", currency: "INR", remaining: 1,
+        result: { add: 1, match: 0, exclude: 0, income: "300.00", expense: "0.00", net: "300.00" } },
+    ],
+  } }));
   const rows = [
     { line: 2, date: "2024-06-01", type: "income", amount: "5000.25", description: "Synthetic salary", category: "" },
     { line: 3, date: "2024-06-02", type: "expense", amount: "350.00", description: "Synthetic cafe lunch", category: "" },
@@ -349,7 +363,7 @@ test("imports an unlocked or password-protected PDF without sending the file or 
         { decision: "add", category: { name: "Travel", create: false } },
       ],
     });
-    return route.fulfill({ json: { result: { add: 2, match: 1, exclude: 0, income: "5000.25", expense: "20.25", net: "4980.00" } } });
+    return route.fulfill({ json: { result, batchId } });
   });
   await page.goto("/transactions");
   const trigger = page.getByRole("button", { name: "Import Statement" });
@@ -387,4 +401,112 @@ test("imports an unlocked or password-protected PDF without sending the file or 
   await expect(dialog.getByText("Import Complete")).toBeVisible();
   expect(requests).toContain("review");
   expect(requests.filter((stage) => stage === "confirm")).toHaveLength(1);
+  await expect(dialog.getByRole("link", { name: "View Imported Transactions" })).toHaveAttribute("href", `/transactions/imports/${batchId}`);
+  await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Import History" }).click();
+  await expect(page.getByText("3 PDF rows · 2 added · 1 matched · 0 excluded")).toBeVisible();
+  await expect(page.getByText("1 statement row · 1 added · 0 matched · 0 excluded")).toBeVisible();
+});
+
+test("keeps transaction controls reachable and preserves choices across viewport changes", async ({ page }) => {
+  await page.route("**/api/transactions-history?*", (route) => route.fulfill({ json: [
+    { id: "income", category: "Salary", categoryIcon: "S", description: "Synthetic income", type: "income",
+      amount: 5000, formattedAmount: "₹5,000.00", date: "2024-06-01" },
+    { id: "expense", category: "Dining", categoryIcon: "D", description: "Synthetic expense", type: "expense",
+      amount: 350, formattedAmount: "₹350.00", date: "2024-06-02" },
+  ] }));
+  await page.goto("/transactions");
+  const table = page.getByRole("table", { name: "Transactions" });
+  const income = table.getByText("income", { exact: true });
+  const expense = table.getByText("expense", { exact: true });
+  const badgeColors = (badge: typeof income) => badge.evaluate((el) => {
+    const { color, backgroundColor, borderRadius } = getComputedStyle(el);
+    return { color, backgroundColor, borderRadius };
+  });
+  await expect(income).toBeVisible();
+  await expect(expense).toBeVisible();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Toggle theme" }).click();
+    await page.getByRole("menuitem", { name: colorScheme, exact: false }).click();
+    await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme));
+    const earned = await badgeColors(income);
+    const spent = await badgeColors(expense);
+    expect(earned.borderRadius).toBe(spent.borderRadius);
+    expect(earned.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(spent.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(earned.backgroundColor).not.toBe(spent.backgroundColor);
+  }
+
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await more.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Import History" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Columns" }).press("ArrowRight");
+  await page.getByRole("menuitemcheckbox", { name: "description" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "description" })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await filters.click();
+  const sheet = page.getByRole("dialog", { name: "Filters and Sort" });
+  await sheet.getByRole("button", { name: "Type", exact: true }).click();
+  await page.getByRole("option", { name: "Expense", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(table.getByText("Dining", { exact: true })).toBeVisible();
+  await expect(table.getByText("Salary", { exact: true })).toHaveCount(0);
+  const importButton = page.getByRole("button", { name: "Import Statement" });
+  expect((await importButton.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+  for (const width of [320, 375, 768, 1023, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 667 });
+    const overflow = await page.locator("main").evaluate((main) => main.scrollWidth > main.clientWidth);
+    expect(overflow, `main overflows at ${width}px`).toBe(false);
+    await expect(table.getByText("Salary", { exact: true })).toHaveCount(0);
+    await expect(table.getByText("Synthetic expense", { exact: true })).toHaveCount(0);
+  }
+  expect((await importButton.boundingBox())?.height).toBeLessThan(44);
+  await expect(page.getByRole("link", { name: "Import History" })).toBeVisible();
+  await expect(more).toBeHidden();
+});
+
+test("keeps Manage usable at phone width with long category names", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 667 });
+  await page.route("**/api/user-settings", (route) => route.fulfill({ json: { currency: "INR", currencyLocked: true } }));
+  const name = "HouseholdAndUtilityBillsCategory";
+  await page.route("**/api/categories?*", (route) => route.fulfill({ json:
+    route.request().url().includes("type=expense") ? [{ name, icon: "H", type: "expense" }] : [],
+  }));
+  await page.goto("/manage");
+  await expect(page.getByRole("heading", { level: 1, name: "Manage" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Expense Categories" })).toBeVisible();
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Remove ${name} category` })).toBeVisible();
+  expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test.describe("touch controls", () => {
+  test.use({ hasTouch: true });
+  test("opens the compact More menu by touch and keeps wide touch targets usable", async ({ page }) => {
+    await page.route("**/api/transactions-history?*", (route) => route.fulfill({ json: [] }));
+    await page.route("**/api/statement-import?page=1", (route) => route.fulfill({ json: { batches: [], hasNext: false } }));
+    await page.goto("/transactions");
+    await page.getByRole("button", { name: "More", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Columns" }).tap();
+    await expect(page.getByRole("menuitemcheckbox", { name: "description" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "More", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Import History" }).tap();
+    await expect(page.getByRole("heading", { name: "Import History" })).toBeVisible();
+
+    await page.goBack();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const importButton = page.getByRole("button", { name: "Import Statement" });
+    await expect(importButton).toBeVisible();
+    expect((await importButton.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  });
 });

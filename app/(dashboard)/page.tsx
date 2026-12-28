@@ -32,7 +32,7 @@ async function page() {
             trigger={
               <Button variant="outline">
                 <Plus aria-hidden="true" />
-                Income
+                Add Income
               </Button>
             }
             type="income"
@@ -42,7 +42,7 @@ async function page() {
             trigger={
               <Button>
                 <Plus aria-hidden="true" />
-                Expense
+                Add Expense
               </Button>
             }
             type="expense"

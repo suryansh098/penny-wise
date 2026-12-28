@@ -3,9 +3,9 @@ import React, { ReactNode } from "react";
 
 function layout({ children }: { children: ReactNode }) {
   return (
-    <div className="relative flex h-screen flex-col items-center justify-center">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-6 sm:gap-10 sm:py-10">
       <Logo />
-      <div className="mt-12">{children}</div>
+      <main className="flex w-full min-w-0 justify-center">{children}</main>
     </div>
   );
 }

@@ -230,6 +230,7 @@ export async function POST(request: Request) {
       const dates = rows.map(({ date }) => date).sort();
       const result: SavedImportResult = {
         ...importTotals(rows, choices),
+        sourceFormat: data.format ?? "csv",
         statementPeriod: { from: dates[0], to: dates[dates.length - 1] },
       };
       const batch = await tx.importBatch.create({
