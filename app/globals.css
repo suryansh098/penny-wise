@@ -24,7 +24,7 @@
     --border: 0 0% 92%;
     --input: 0 0% 56%;
     --ring: var(--foreground);
-    --income: 142 72% 29%;
+    --income: 142 72% 26%;
     --expense: 12 78% 37%;
     --overspending: 0 72% 51%;
     --budget-warning: 26 90% 37%;
@@ -111,5 +111,9 @@
 
   .bg-expense-tint {
     background-color: hsl(var(--expense) / 0.12);
+  }
+
+  .bg-income-tint {
+    background-color: hsl(var(--income) / 0.12);
   }
 }

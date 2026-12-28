@@ -24,7 +24,7 @@ export function DataTableViewOptions<TData>({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
           aria-label="Choose visible columns"
         >
@@ -33,27 +33,28 @@ export function DataTableViewOptions<TData>({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[150px]">
-        <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {table
-          .getAllColumns()
-          .filter(
-            (column) =>
-              typeof column.accessorFn !== "undefined" && column.getCanHide()
-          )
-          .map((column) => {
-            return (
-              <DropdownMenuCheckboxItem
-                key={column.id}
-                className="capitalize"
-                checked={column.getIsVisible()}
-                onCheckedChange={(value) => column.toggleVisibility(!!value)}
-              >
-                {column.id}
-              </DropdownMenuCheckboxItem>
-            );
-          })}
+        <DataTableColumnItems table={table} />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+export function DataTableColumnItems<TData>({ table }: DataTableViewOptionsProps<TData>) {
+  return (
+    <>
+      <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      {table.getAllLeafColumns().filter((column) => column.accessorFn && column.getCanHide()).map((column) => (
+        <DropdownMenuCheckboxItem
+          key={column.id}
+          className="min-h-11 capitalize lg:[@media(pointer:fine)]:min-h-8"
+          checked={column.getIsVisible()}
+          onSelect={(event) => event.preventDefault()}
+          onCheckedChange={(value) => column.toggleVisibility(value === true)}
+        >
+          {column.id}
+        </DropdownMenuCheckboxItem>
+      ))}
+    </>
   );
 }

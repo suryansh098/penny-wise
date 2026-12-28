@@ -10,7 +10,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { TransactionType } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,23 +25,15 @@ import DeleteCategoryDialog from "../_components/DeleteCategoryDialog";
 
 function ManagePage() {
   return (
-    <>
-      {/* HEADER */}
-      <div className="border-b bg-card px">
-        <div className="container mx-auto flex flex-wrap items-center justify-between gap-6 p-8">
-          <div>
-            <h2 className="text-3xl font-bold">Manage</h2>
-            <p className="text-muted-foreground">
-              Manage your account settings and categories
-            </p>
-          </div>
-        </div>
-      </div>
-      {/* END */}
-      <div className="container mx-auto flex flex-col gap-4 py-4 px-8">
+    <div className="workspace-container space-y-4 py-8 sm:py-10">
+      <header className="space-y-1">
+        <h1 className="page-heading">Manage</h1>
+        <p className="text-muted-foreground">Manage your account settings and categories.</p>
+      </header>
+      <div className="grid gap-4">
         <Card>
           <CardHeader>
-            <CardTitle>Currency</CardTitle>
+            <h2 className="section-heading">Currency</h2>
             <CardDescription>
               You can change your currency until you record your first transaction.
             </CardDescription>
@@ -54,7 +45,7 @@ function ManagePage() {
         <CategoryList type="income" />
         <CategoryList type="expense" />
       </div>
-    </>
+    </div>
   );
 }
 
@@ -108,31 +99,26 @@ function CategoryList({ type }: { type: TransactionType }) {
     <SkeletonWrapper isLoading={categoriesQuery.isLoading}>
       <Card>
         <CardHeader className="p-4 sm:p-6">
-          <CardTitle className="flex items-center justify-between gap-2 text-base sm:text-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
               {type === "expense" ? (
-                <TrendingDown className="size-7 shrink-0 rounded-lg bg-expense-tint p-1 text-expense sm:size-12 sm:p-2" />
+                <TrendingDown aria-hidden="true" className="size-8 shrink-0 rounded-md bg-expense-tint p-1.5 text-expense" />
               ) : (
-                <TrendingUp className="size-7 shrink-0 rounded-lg bg-income/10 p-1 text-income sm:size-12 sm:p-2" />
+                <TrendingUp aria-hidden="true" className="size-8 shrink-0 rounded-md bg-income-tint p-1.5 text-income" />
               )}
-              <div>
-                {type === "income" ? "Incomes" : "Expenses"} categories
-                <div className="text-sm text-muted-foreground">
-                  Sorted by name
-                </div>
-              </div>
+              <h2 className="section-heading">{type === "income" ? "Income" : "Expense"} Categories</h2>
             </div>
 
             <CreateCategoryDialog
               type={type}
               trigger={
-                <Button className="shrink-0 px-2 sm:px-4">
-                  <PlusSquare aria-hidden="true" className="hidden sm:block" />
-                  Create category
+                <Button variant="outline" size="sm">
+                  <PlusSquare aria-hidden="true" />
+                  Add Category
                 </Button>
               }
             />
-          </CardTitle>
+          </div>
         </CardHeader>
         <Separator />
         {categoriesQuery.isError && <QueryError message="Could not load categories." retry={categoriesQuery.refetch} />}
@@ -171,21 +157,23 @@ function CategoryList({ type }: { type: TransactionType }) {
 
 function CategoryCard({ category }: { category: Category }) {
   return (
-    <div className="flex border-separate flex-col justify-between rounded-md border shadow-md shadow-black/[0.1] dark:shadow-white/[0.1]">
-      <div className="flex flex-col items-center gap-2 p-4">
-        <span className="text-3xl" role="img">
+    <div className="flex min-w-0 flex-col justify-between rounded-md border">
+      <div className="flex flex-col items-center gap-2 p-3 text-center">
+        <span className="text-2xl" aria-hidden="true">
           {category.icon}
         </span>
-        <span>{category.name}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{category.name}</span>
       </div>
       <DeleteCategoryDialog
         category={category}
         trigger={
           <Button
-            className="flex w-full border-separate items-center gap-2 rounded-t-none text-muted-foreground hover:bg-red-500/20"
-            variant="secondary"
+            className="w-full rounded-t-none border-t text-muted-foreground hover:text-expense"
+            variant="ghost"
+            size="sm"
+            aria-label={`Remove ${category.name} category`}
           >
-            <TrashIcon className="h-4 w-4" />
+            <TrashIcon aria-hidden="true" />
             Remove
           </Button>
         }

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Upload } from "lucide-react";
 import QueryError from "@/components/QueryError";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogClose,
@@ -64,7 +65,7 @@ function StatementDialog() {
     }}>
       <DialogTrigger asChild>
         <Button size="sm">
-          <Upload aria-hidden="true" />
+          <Upload aria-hidden="true" className="max-[359px]:hidden" />
           Import Statement
         </Button>
       </DialogTrigger>
@@ -421,7 +422,7 @@ function StatementReview({ statement, currency, canReview, paused, setReviewing,
           {paused ? <p role="status" className="text-sm text-muted-foreground">{importPausedMessage}</p> :
             !canReview ? <p className="text-sm text-muted-foreground">Saving statements is available to pilot accounts.</p> :
             reviewIssue ? <p role="status" className="text-sm text-muted-foreground">{reviewIssue}</p> : (
-            <Button ref={reviewTrigger} className="h-11" onClick={() => {
+            <Button ref={reviewTrigger} onClick={() => {
               const rows = preview.rows.flatMap(({ line, date, type, amount, description, category }) =>
                 date && type && amount ? [{ line, date, type, amount: currency === "JPY" ? amount.split(".")[0] : amount, description, category }] : [],
               );
@@ -487,7 +488,7 @@ function PreviewRows({ preview, currency, page, setPage, rowPages }: {
                   <PreviewCell label="Date">{row.date ? <time dateTime={row.date}>{row.date}</time> : row.sourceDate || "—"}</PreviewCell>
                   <PreviewCell label="Description">{row.description || "—"}</PreviewCell>
                   <PreviewCell label="Category">{row.category || "—"}</PreviewCell>
-                  <PreviewCell label="Type"><span className="capitalize">{row.type || "—"}</span></PreviewCell>
+                  <PreviewCell label="Type">{row.type ? <Badge variant={row.type} className="capitalize">{row.type}</Badge> : "—"}</PreviewCell>
                   <PreviewCell label="Amount" className="currency sm:text-right">
                     {row.amount ? format(row.amount) : [row.sourceAmount, row.sourceAmount && row.currency].filter(Boolean).join(" ") || "—"}
                   </PreviewCell>

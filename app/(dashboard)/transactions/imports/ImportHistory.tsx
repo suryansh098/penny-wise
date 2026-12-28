@@ -49,7 +49,9 @@ function SavedImports({ page }: { page: number }) {
       {batches.length ? (
         <ul aria-label="Saved imports" className="space-y-3">
           {batches.map(({ id, createdAt, currency, result, remaining }) => {
-            const { add, match, exclude, statementPeriod } = result;
+            const { add, match, exclude, sourceFormat, statementPeriod } = result;
+            const rowCount = add + match + exclude;
+            const source = sourceFormat === "pdf" ? "PDF" : sourceFormat === "csv" ? "CSV" : "statement";
             const format = statementAmountFormatter(currency);
             const date = importedDate.format(new Date(createdAt));
             return (
@@ -64,7 +66,7 @@ function SavedImports({ page }: { page: number }) {
                           : "Statement period unavailable"}
                       </p>
                       <p className="text-sm tabular-nums">
-                        {count.format(add + match + exclude)} CSV rows · {count.format(add)} added · {count.format(match)} matched · {count.format(exclude)} excluded
+                        {count.format(rowCount)} {source} {rowCount === 1 ? "row" : "rows"} · {count.format(add)} added · {count.format(match)} matched · {count.format(exclude)} excluded
                       </p>
                     </div>
                     <dl className="grid gap-2 sm:grid-cols-3">
@@ -76,7 +78,7 @@ function SavedImports({ page }: { page: number }) {
                       ))}
                     </dl>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:flex-col lg:items-end">
-                      <Button asChild variant="outline" className="h-auto min-h-11 whitespace-normal">
+                      <Button asChild variant="outline" size="sm" className="whitespace-normal py-2 text-center">
                         <Link href={`/transactions/imports/${id}`} aria-label={`View imported transactions for ${date}`}>
                           View Imported Transactions
                         </Link>

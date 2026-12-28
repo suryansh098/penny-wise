@@ -64,7 +64,7 @@ export function DateRangePicker({
         <Button
           variant="outline"
           aria-label={`Date range, ${displayDate(range.from)} to ${displayDate(range.to)}`}
-          className="h-auto min-h-11 w-full justify-between whitespace-normal px-3 text-left sm:w-auto md:min-h-9"
+          className="w-full justify-between whitespace-normal px-3 py-2 text-left sm:w-auto"
         >
           <CalendarDays aria-hidden="true" />
           <span>{displayDate(range.from)} – {displayDate(range.to)}</span>

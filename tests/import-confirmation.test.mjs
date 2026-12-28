@@ -221,9 +221,10 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       assert.deepEqual(afterDelete.result, result);
 
       // Phase 1B batches have only the original decision summary.
-      const { statementPeriod: _statementPeriod, ...legacyResult } = result;
+      const { statementPeriod: _statementPeriod, sourceFormat: _sourceFormat, ...legacyResult } = result;
       await prisma.importBatch.update({ where: { id: batchId }, data: { result: legacyResult } });
       assert.deepEqual((await (await history(other)).json()).batches[0].result, legacyResult);
+      assert.deepEqual((await (await request(body, other)).json()).result, legacyResult);
     });
 
     await t.test("pausing imports blocks new writes while history and confirmed retries remain available", async () => {
@@ -262,6 +263,7 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       assert.equal(saved.status, 200);
       const { result, batchId } = await saved.json();
       assert.equal(result.add, 300);
+      assert.equal(result.sourceFormat, "csv");
       assert.equal(result.expense, "375.00");
       assert.equal(await prisma.transaction.count({ where: { userId: user, importBatchId: batchId } }), 300);
     });
@@ -278,6 +280,9 @@ test("statement confirmation is atomic, private and safe to retry in PostgreSQL"
       assert.equal(saved.status, 200);
       const { result, batchId } = await saved.json();
       assert.equal(result.add, 1020);
+      assert.equal(result.sourceFormat, "pdf");
+      const savedHistory = await (await history(user)).json();
+      assert.equal(savedHistory.batches.find((batch) => batch.id === batchId).result.sourceFormat, "pdf");
       assert.equal(result.expense, "10.20");
       assert.equal(await prisma.transaction.count({ where: { userId: user, importBatchId: batchId } }), 1020);
       assert.deepEqual(await (await request(body)).json(), { result, batchId });

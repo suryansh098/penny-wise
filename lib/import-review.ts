@@ -96,4 +96,7 @@ export function importTotals(rows: ImportRow[], choices: Partial<Record<number, 
 
 export type ImportResult = ReturnType<typeof importTotals>;
 
-export type SavedImportResult = ImportResult & { statementPeriod?: { from: string; to: string } };
+export type SavedImportResult = ImportResult & {
+  sourceFormat?: "csv" | "pdf";
+  statementPeriod?: { from: string; to: string };
+};
