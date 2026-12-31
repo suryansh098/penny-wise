@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { statementAmountFormatter } from "@/lib/helpers";
 import {
-  importTotals, knownCategory, MAX_IMPORT_REQUEST_BYTES, type ImportChoice, type ImportResult, type ImportReview, type ImportRow,
+  importTotals, knownCategory, packImportChoices, MAX_IMPORT_REQUEST_BYTES, type ImportChoice, type ImportResult, type ImportReview, type ImportRow,
 } from "@/lib/import-review";
 import { statementLocation } from "@/lib/statement-import";
 import { invalidateFinancialQueries } from "@/lib/queries";
@@ -105,7 +105,8 @@ function Decisions({ rows, currency, rowPages, initialReview, saving, setSaving,
 
   function defaultCategory(row: ImportRow, latest: ImportReview) {
     const name = knownCategory(latest.categories, row);
-    return name ? { name, create: false } : undefined;
+    const category = latest.categories.find((item) => item.name === name && item.type === row.type);
+    return category ? { name: category.name, create: false, id: category.id } : undefined;
   }
 
   function defaults(latest: ImportReview) {
@@ -123,10 +124,13 @@ function Decisions({ rows, currency, rowPages, initialReview, saving, setSaving,
         updates[row.line] = undefined;
         continue;
       }
-      if (choice?.category && !choice.category.create && !latest.categories.some(
-        ({ name, type }) => type === row.type && name === choice.category?.name,
-      )) {
-        updates[row.line] = { ...choice, category: defaultCategory(row, latest) };
+      if (choice?.category) {
+        const selected = choice.category;
+        const matches = latest.categories.filter(({ type }) => type === row.type);
+        if (selected.create ? knownCategory(matches, { ...row, category: selected.name })
+          : !matches.some(({ id }) => id === selected.id)) {
+          updates[row.line] = { ...choice, category: undefined };
+        }
       }
     }
     for (const row of rows) {
@@ -137,6 +141,7 @@ function Decisions({ rows, currency, rowPages, initialReview, saving, setSaving,
     }
     setChoices(updates);
     setReview(latest);
+    setDrafts((previous) => previous.filter((draft) => !knownCategory(latest.categories, { ...draft, category: draft.name })));
   }
 
   function changeDecision(row: ImportRow, decision: ImportChoice["decision"] | "") {
@@ -183,7 +188,7 @@ function Decisions({ rows, currency, rowPages, initialReview, saving, setSaving,
 
     const body = retryBody || JSON.stringify({
       stage: "confirm", currency, rows, format: rowPages ? "pdf" : undefined, snapshot: review.snapshot, key: crypto.randomUUID(),
-      choices: rows.map(({ line }) => choices[line]),
+      ...packImportChoices(rows.map(({ line }) => choices[line]!)),
     });
     function retainRetry(keep: boolean) {
       setRetryBody(keep ? body : "");
@@ -299,7 +304,7 @@ function Decisions({ rows, currency, rowPages, initialReview, saving, setSaving,
             const choice = choices[row.line];
             const match = review.matches[row.line];
             const canMatch = match && (!("line" in match) || choices[match.line]?.decision === "add");
-            const categories = [...review.categories.filter(({ type }) => type === row.type).map(({ name }) => ({ name, create: false })),
+            const categories = [...review.categories.filter(({ type }) => type === row.type).map(({ id, name }) => ({ name, create: false, id })),
               ...drafts.filter(({ type }) => type === row.type).map(({ name }) => ({ name, create: true }))];
             return (
               <li key={row.line} className="grid min-w-0 gap-3 p-3 sm:grid-cols-2">
@@ -378,7 +383,7 @@ function BulkCategory({ type, count, categories, onApply }: {
     <form className="min-w-0 space-y-3 rounded-lg border p-3" onSubmit={(event) => {
       event.preventDefault();
       const category = selected === "new" ? { name: name.trim(), create: true }
-        : { name: options[Number(selected)]?.name ?? "", create: false };
+        : { name: options[Number(selected)]?.name ?? "", id: options[Number(selected)]?.id, create: false };
       if (!selected || (category.create && !CreateCategorySchema.shape.name.safeParse(category.name).success)) {
         setError(selected === "new" ? "Enter a category name of 3–20 characters." : "Choose a category or create one.");
         return;

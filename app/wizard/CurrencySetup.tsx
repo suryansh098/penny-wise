@@ -36,7 +36,7 @@ export default function CurrencySetup() {
       <Card>
         <CardHeader>
           <CardTitle>Currency</CardTitle>
-          <CardDescription>You can change your currency until you record your first transaction.</CardDescription>
+          <CardDescription>You can change your currency until you record your first transaction or save a budget limit.</CardDescription>
         </CardHeader>
         <CardContent><CurrencyComboBox value={currency} onChange={setCurrency} disabled={save.isPending} /></CardContent>
       </Card>

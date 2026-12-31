@@ -1,5 +1,6 @@
 "use client";
 
+import { invalidateFinancialQueries } from "@/lib/queries";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
@@ -52,7 +53,7 @@ export default function CreateCategoryDialog({ type, onSuccessCallback, trigger 
       setOpen(false);
       toast.success(`Category ${result.category.name} created`, { id: toastId });
       onSuccessCallback?.(result.category);
-      return queryClient.invalidateQueries({ queryKey: ["categories", type] });
+      return Promise.all([queryClient.invalidateQueries({ queryKey: ["categories"] }), invalidateFinancialQueries(queryClient)]);
     },
     onError: () => toast.error("Could not create the category. Try again.", { id: toastId }),
   });

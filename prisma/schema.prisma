@@ -22,13 +22,18 @@ model UserSettings {
 }
 
 model Category {
-  createdAt DateTime @default(now())
-  name      String
-  userId    String
-  icon      String
-  type      String   @default("income")
+  id         String    @id @default(dbgenerated("(gen_random_uuid())::text"))
+  createdAt  DateTime  @default(now())
+  archivedAt DateTime?
+  name       String
+  userId     String
+  icon       String
+  type       String    @default("income")
 
-  @@unique([name, userId, type])
+  transactions Transaction[]
+  budgets      MonthlyBudget[]
+
+  @@unique([userId, id, type])
 }
 
 model Transaction {
@@ -44,12 +49,30 @@ model Transaction {
 
   category     String
   categoryIcon String
+  categoryId   String?
+  categoryRef  Category? @relation(fields: [userId, categoryId, type], references: [userId, id, type], onDelete: Restrict, onUpdate: Restrict)
 
   importBatchId String?
   importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
 
   @@index([userId, date])
+  @@index([userId, type, categoryId, date])
   @@index([importBatchId])
+}
+
+model MonthlyBudget {
+  userId       String
+  monthStart   DateTime @db.Date
+  categoryId   String
+  categoryType String   @default("expense")
+  category     Category @relation(fields: [userId, categoryId, categoryType], references: [userId, id, type], onDelete: Restrict, onUpdate: Restrict)
+  amount       Decimal  @db.Decimal(14, 2)
+  revision     String   @default(uuid())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@id([userId, monthStart, categoryId])
+  @@index([userId, categoryId, categoryType])
 }
 
 model MonthHistory {

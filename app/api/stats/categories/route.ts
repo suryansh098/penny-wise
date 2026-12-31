@@ -1,3 +1,4 @@
+import type { StoredDateRange } from "@/lib/dates";
 import { decimalText } from "@/lib/money";
 import prisma from "@/lib/prisma";
 import { OverviewQuerySchema } from "@/schema/overview";
@@ -27,7 +28,7 @@ export type GetCategoriesStatsResponseType = Awaited<
   ReturnType<typeof getCategoriesStats>
 >;
 
-async function getCategoriesStats(userId: string, date: { gte: Date; lt: Date }) {
+async function getCategoriesStats(userId: string, date: StoredDateRange) {
   const stats = await prisma.transaction.groupBy({
     by: ["type", "category", "categoryIcon"],
     where: {

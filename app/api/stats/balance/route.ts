@@ -1,3 +1,4 @@
+import type { StoredDateRange } from "@/lib/dates";
 import { balanceText, decimalText } from "@/lib/money";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -29,7 +30,7 @@ export type GetBalanceStatsReturnType = Awaited<
   ReturnType<typeof getBalanceStats>
 >;
 
-async function getBalanceStats(userId: string, date: { gte: Date; lt: Date }) {
+async function getBalanceStats(userId: string, date: StoredDateRange) {
   const totals = await prisma.transaction.groupBy({
     by: ["type"],
     where: {

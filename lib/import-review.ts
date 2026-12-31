@@ -25,19 +25,36 @@ export type Match = { transactionId: string } | { line: number };
 export type ImportReview = {
   snapshot: string;
   matches: Record<number, Match>;
-  categories: { name: string; type: string }[];
+  categories: { id: string; name: string; type: string }[];
 };
 
 export type ImportChoice = {
   decision: "add" | "match" | "exclude";
-  category?: { name: string; create: boolean };
+  category?: { name: string; create: boolean; id?: string };
 };
+
+export function packImportChoices(selections: ImportChoice[]) {
+  const categoryChoices: (string | { name: string })[] = [];
+  const indexes = new Map<string, number>();
+  const choices = selections.map(({ decision, category }): [ImportChoice["decision"], number | null] => {
+    if (decision !== "add" || !category) return [decision, null];
+    const value = category.create ? { name: category.name } : category.id;
+    if (!value) return [decision, null];
+    const key = JSON.stringify(value);
+    const existing = indexes.get(key);
+    if (existing !== undefined) return [decision, existing];
+    const index = categoryChoices.push(value) - 1;
+    indexes.set(key, index);
+    return [decision, index];
+  });
+  return { categoryVersion: 3 as const, choices, categoryChoices };
+}
 
 export function normalizedLabel(value: string) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-export function knownCategory(categories: ImportReview["categories"], row: Pick<ImportRow, "category" | "type">) {
+export function knownCategory(categories: Pick<ImportReview["categories"][number], "name" | "type">[], row: Pick<ImportRow, "category" | "type">) {
   const eligible = categories.filter((category) => category.type === row.type);
   const exact = eligible.find(({ name }) => name === row.category);
   if (exact) return exact.name;

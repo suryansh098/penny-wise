@@ -34,3 +34,28 @@ export function datePresets(today: Date) {
 export function currentMonthRange(today = new Date()): CalendarRange {
   return { from: calendarDate(startOfMonth(today)), to: calendarDate(today) };
 }
+
+export function budgetMonthRange(month: string) {
+  const gte = new Date(`${month}-01T00:00:00.000Z`);
+  const lt = new Date(gte);
+  lt.setUTCMonth(lt.getUTCMonth() + 1);
+  return {
+    gte, lt,
+    from: `${month}-01`,
+    to: new Date(lt.getTime() - 86_400_000).toISOString().slice(0, 10),
+  };
+}
+
+export function shiftBudgetMonth(month: string, offset: -1 | 1) {
+  const date = new Date(`${month}-01T00:00:00.000Z`);
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  const year = date.getUTCFullYear();
+  return year >= MIN_YEAR && year <= MAX_YEAR ? date.toISOString().slice(0, 7) : undefined;
+}
+
+export function storedDateRange(gte: Date, lt: Date) {
+  // Prisma cannot encode extended ISO years. PostgreSQL stores this column to millisecond precision.
+  return lt.getUTCFullYear() > MAX_YEAR ? { gte, lte: new Date(lt.getTime() - 1) } : { gte, lt };
+}
+
+export type StoredDateRange = ReturnType<typeof storedDateRange>;

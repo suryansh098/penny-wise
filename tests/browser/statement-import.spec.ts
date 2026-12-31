@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { parseStatementCsv } from "../../lib/statement-import";
+const salaryId = "bd0ae86c-9175-4318-9ccd-dff012b7f0d4";
+const travelId = "be844efd-0f80-46f6-814b-766f3157a006";
+const diningId = "fac18664-ec4d-4aee-8cc9-c497faf45144";
+
 
 test.use({ viewport: { width: 375, height: 667 }, locale: "en-US" });
 
@@ -199,7 +203,7 @@ test("reviews matches, creates categories on confirmation, and retries the same 
       expect(body.rows).toHaveLength(4);
       return route.fulfill({ json: {
         review: { snapshot: "s".repeat(64), matches: { 3: { transactionId: "saved" }, 4: { line: 3 } },
-          categories: [{ name: "Salary", type: "income" }] },
+          categories: [{ id: salaryId, name: "Salary", type: "income" }] },
       } });
     }
     confirmations.push(body);
@@ -249,12 +253,11 @@ test("reviews matches, creates categories on confirmation, and retries the same 
   await expect(dialog.getByText("2 added · 1 matched · 1 excluded")).toBeVisible();
   expect(confirmations).toHaveLength(2);
   expect(confirmations[0]).toEqual(confirmations[1]);
-  expect(confirmations[0]).toMatchObject({ choices: [
-    { decision: "add", category: { name: "Salary", create: false } },
-    { decision: "match" },
-    { decision: "add", category: { name: "Dining", create: true } },
-    { decision: "exclude" },
-  ] });
+  expect(confirmations[0]).toMatchObject({
+    categoryVersion: 3,
+    categoryChoices: [salaryId, { name: "Dining" }],
+    choices: [["add", 0], ["match", null], ["add", 1], ["exclude", null]],
+  });
 
   await dialog.getByRole("link", { name: "View Imported Transactions" }).focus();
   await page.keyboard.press("Enter");
@@ -276,11 +279,11 @@ test("reviews matches, creates categories on confirmation, and retries the same 
 });
 
 test("a changed duplicate suggestion preserves exclusions and requires decisions for withdrawn matches", async ({ page }) => {
-  const confirmations: { choices: { decision: string }[] }[] = [];
+  const confirmations: { choices: [string, number | null][] }[] = [];
   await page.route("**/api/user-settings", (route) => route.fulfill({ json: { currency: "INR", statementImportEnabled: true } }));
   await page.route("**/api/transactions-history?*", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/statement-import", async (route) => {
-    const categories = [{ name: "Dining", type: "expense" }];
+    const categories = [{ id: diningId, name: "Dining", type: "expense" }];
     const body = route.request().postDataJSON();
     if (body.stage === "review") {
       return route.fulfill({ json: {
@@ -320,7 +323,7 @@ test("a changed duplicate suggestion preserves exclusions and requires decisions
   await second.selectOption("add");
   await confirm.click();
   await expect(dialog.getByText("1 added · 0 matched · 1 excluded")).toBeVisible();
-  expect(confirmations.map(({ choices }) => choices.map(({ decision }) => decision))).toEqual([
+  expect(confirmations.map(({ choices }) => choices.map(([decision]) => decision))).toEqual([
     ["exclude", "match"], ["exclude", "add"],
   ]);
 });
@@ -352,16 +355,13 @@ test("imports an unlocked or password-protected PDF without sending the file or 
       expect(body).toEqual({ format: "pdf", currency: "INR", rows });
       return route.fulfill({ json: { review: {
         snapshot: "a".repeat(64), matches: { 3: { transactionId: "saved-csv-transaction" } },
-        categories: [{ name: "Salary", type: "income" }, { name: "Travel", type: "expense" }],
+        categories: [{ id: salaryId, name: "Salary", type: "income" }, { id: travelId, name: "Travel", type: "expense" }],
       } } });
     }
     expect(body).toEqual({
-      format: "pdf", currency: "INR", rows, snapshot: "a".repeat(64), key: expect.any(String),
-      choices: [
-        { decision: "add", category: { name: "Salary", create: false } },
-        { decision: "match" },
-        { decision: "add", category: { name: "Travel", create: false } },
-      ],
+      format: "pdf", categoryVersion: 3, currency: "INR", rows, snapshot: "a".repeat(64), key: expect.any(String),
+      categoryChoices: [salaryId, travelId],
+      choices: [["add", 0], ["match", null], ["add", 1]],
     });
     return route.fulfill({ json: { result, batchId } });
   });
@@ -478,13 +478,13 @@ test("keeps Manage usable at phone width with long category names", async ({ pag
   await page.route("**/api/user-settings", (route) => route.fulfill({ json: { currency: "INR", currencyLocked: true } }));
   const name = "HouseholdAndUtilityBillsCategory";
   await page.route("**/api/categories?*", (route) => route.fulfill({ json:
-    route.request().url().includes("type=expense") ? [{ name, icon: "H", type: "expense" }] : [],
+    route.request().url().includes("type=expense") ? [{ id: diningId, name, icon: "H", type: "expense" }] : [],
   }));
   await page.goto("/manage");
   await expect(page.getByRole("heading", { level: 1, name: "Manage" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Expense Categories" })).toBeVisible();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Remove ${name} category` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Archive ${name} category` })).toBeVisible();
   expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(320);
 });
 

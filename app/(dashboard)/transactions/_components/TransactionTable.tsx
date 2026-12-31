@@ -57,8 +57,9 @@ type Props = {
   batchId?: never;
   from: string;
   to: string;
-  dateControl: ReactNode;
-} | { batchId: string; from?: never; to?: never; dateControl?: never };
+  dateControl?: ReactNode;
+  expenseFilter?: { categoryId: string | null };
+} | { batchId: string; from?: never; to?: never; dateControl?: never; expenseFilter?: never };
 
 type TransactionHistoryRow = GetTransactionHistoryResponseType[0];
 
@@ -129,7 +130,7 @@ const columns: ColumnDef<TransactionHistoryRow>[] = [
   },
 ];
 
-function TransactionTable({ from, to, dateControl, batchId }: Props) {
+function TransactionTable({ from, to, dateControl, batchId, expenseFilter }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -147,7 +148,12 @@ function TransactionTable({ from, to, dateControl, batchId }: Props) {
     return () => wide.removeEventListener("change", closeCompactControls);
   }, []);
 
-  const scope = new URLSearchParams(batchId !== undefined ? { batch: batchId } : { from, to }).toString();
+  const params = new URLSearchParams(batchId !== undefined ? { batch: batchId } : { from, to });
+  if (expenseFilter) {
+    if (expenseFilter.categoryId) params.set("categoryId", expenseFilter.categoryId);
+    else params.set("uncategorized", "1");
+  }
+  const scope = params.toString();
   const transactionQuery = useQuery({
     queryKey: ["transactions", "history", scope],
     queryFn: async ({ signal }) => {
@@ -200,7 +206,7 @@ function TransactionTable({ from, to, dateControl, batchId }: Props) {
     );
   }
 
-  const facetControls = (
+  const facetControls = !expenseFilter && (
     <>
       <DataTableFacetedFilter title="Category" column={table.getColumn("category")} options={categoriesOptions} />
       <DataTableFacetedFilter title="Type" column={table.getColumn("type")} options={[

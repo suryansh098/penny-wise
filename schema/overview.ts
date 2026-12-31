@@ -1,5 +1,5 @@
 import { MAX_DATE_RANGE_DAYS } from "@/lib/constants";
-import { MIN_YEAR, MAX_YEAR } from "@/lib/dates";
+import { MIN_YEAR, MAX_YEAR, storedDateRange } from "@/lib/dates";
 import { z } from "zod";
 
 const DAY_MS = 86_400_000;
@@ -26,5 +26,5 @@ export const OverviewQuerySchema = z
       return z.NEVER;
     }
 
-    return { gte, lt };
+    return storedDateRange(gte, lt);
   });

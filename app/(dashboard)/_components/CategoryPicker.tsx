@@ -37,7 +37,7 @@ const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPic
     queryFn: ({ signal }) => fetchJson<Category[]>(`/api/categories?type=${type}`, signal),
   });
 
-  const selectedCategory = categoriesQuery.data?.find((category) => category.name === value);
+  const selectedCategory = categoriesQuery.data?.find((category) => category.id === value);
 
   function selectCategory(name: string) {
     onChange(name);
@@ -60,7 +60,7 @@ const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPic
           {selectedCategory ? (
             <CategoryRow category={selectedCategory} />
           ) : (
-            value || "Select category"
+            value ? "Select an available category" : "Select category"
           )}
           <ChevronsUpDown aria-hidden="true" className="opacity-70" />
         </Button>
@@ -74,7 +74,7 @@ const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPic
           <CommandInput placeholder="Search categories…" aria-label="Search categories" />
           <CreateCategoryDialog
             type={type}
-            onSuccessCallback={(category) => selectCategory(category.name)}
+            onSuccessCallback={(category) => selectCategory(category.id)}
           />
           {categoriesQuery.isPending && <p role="status" className="p-3 text-sm">Loading categories…</p>}
           {categoriesQuery.isError && <QueryError message="Could not load categories." retry={categoriesQuery.refetch} />}
@@ -89,16 +89,17 @@ const CategoryPicker = forwardRef<HTMLButtonElement, Props>(function CategoryPic
               {categoriesQuery.data &&
                 categoriesQuery.data.map((category: Category) => (
                   <CommandItem
-                    key={category.name}
-                    value={category.name}
-                    onSelect={() => selectCategory(category.name)}
+                    key={category.id}
+                    value={category.id}
+                    keywords={[category.name]}
+                    onSelect={() => selectCategory(category.id)}
                   >
                     <CategoryRow category={category} />
                     <Check
                       aria-hidden="true"
                       className={cn(
                         "mr-2 w-4 h-4 opacity-0",
-                        value === category.name && "opacity-100"
+                        value === category.id && "opacity-100"
                       )}
                     />
                   </CommandItem>

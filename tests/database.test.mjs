@@ -25,7 +25,7 @@ test("authenticated writes, exact reports, concurrency and rollback in PostgreSQ
   const alice = `test-${randomUUID()}`;
   const bob = `test-${randomUUID()}`;
   const where = { userId: { in: [alice, bob] } };
-  const expense = { type: "expense", category: "Gift", date: "1999-01-01", amount: "0.10" };
+  const expense = { type: "expense", categoryId: "", date: "1999-01-01", amount: "0.10" };
   const range = "?from=1999-01-01&to=1999-01-08";
   const get = (fn, query = range, user = alice) => asUser(user, () => fn(new Request(`http://localhost/${query}`)));
   async function save(form = expense) {
@@ -46,11 +46,13 @@ test("authenticated writes, exact reports, concurrency and rollback in PostgreSQ
     });
 
     await t.test("typed category lookup rejects opposite-type-only matches and reports duplicate names", async () => {
-      await asUser(alice, () => CreateCategory({ name: "Gift", icon: "🎁", type: "income" }));
+      const income = await asUser(alice, () => CreateCategory({ name: "Gift", icon: "🎁", type: "income" }));
+      expense.categoryId = income.category.id;
       assert.match((await asUser(alice, () => CreateTransaction(expense, "INR"))).error, /category/);
       assert.equal((await get(settings).then((response) => response.json())).currencyLocked, false);
       const category = { name: " Gift ", icon: "💸", type: "expense" };
-      await asUser(alice, () => CreateCategory(category));
+      const created = await asUser(alice, () => CreateCategory(category));
+      expense.categoryId = created.category.id;
       const duplicate = await asUser(alice, () => CreateCategory(category));
       assert.match(duplicate.error, /already exists/);
     });
@@ -105,9 +107,10 @@ test("authenticated writes, exact reports, concurrency and rollback in PostgreSQ
     });
 
     await t.test("the first transaction and currency update cannot relabel a saved amount", async () => {
-      await asUser(bob, () => CreateCategory({ name: "Gift", icon: "💸", type: "expense" }));
+      const created = await asUser(bob, () => CreateCategory({ name: "Gift", icon: "💸", type: "expense" }));
+      const bobExpense = { ...expense, categoryId: created.category.id };
       const [create, change] = await Promise.all([
-        asUser(bob, () => CreateTransaction(expense, "USD")),
+        asUser(bob, () => CreateTransaction(bobExpense, "USD")),
         asUser(bob, () => UpdateUserCurrency("JPY")),
       ]);
       const saved = await (await get(settings, "", bob)).json();
@@ -117,7 +120,7 @@ test("authenticated writes, exact reports, concurrency and rollback in PostgreSQ
       } else {
         assert.equal(saved.currency, "JPY");
         assert.match(create.error, /currency changed/);
-        const fractional = await asUser(bob, () => CreateTransaction(expense, "JPY"));
+        const fractional = await asUser(bob, () => CreateTransaction(bobExpense, "JPY"));
         assert.match(fractional.error, /whole yen/);
       }
     });

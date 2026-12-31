@@ -7,11 +7,13 @@ export async function lockUserSettings(tx: Prisma.TransactionClient, userId: str
   return settings;
 }
 
+export type TransactionWrite = Omit<Prisma.TransactionCreateManyInput, "userId" | "categoryId"> & { categoryId: string };
+
 export async function writeTransactions(
   tx: Prisma.TransactionClient,
   settings: { currencyLocked: boolean },
   userId: string,
-  rows: Omit<Prisma.TransactionCreateManyInput, "userId">[],
+  rows: TransactionWrite[],
 ) {
   if (!rows.length) return;
 

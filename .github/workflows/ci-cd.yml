@@ -2,9 +2,9 @@ name: PennyWise CI/CD
 
 on:
   push:
-    branches: [master]
+    branches: [dev, master]
   pull_request:
-    branches: [master]
+    branches: [dev, master]
 
 permissions:
   contents: read
@@ -47,10 +47,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npx --no-install prisma db push --skip-generate
-      - run: npx --no-install prisma db execute --schema prisma/schema.prisma --file prisma/upgrade-statement-import.sql
+      - run: PENNYWISE_MIGRATION_DATABASE_URL="$POSTGRES_URL_NON_POOLING" node prisma/deploy-statement-import.mjs /dev/null
       - run: npm test
       - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npx --no-install prisma db execute --schema prisma/schema.prisma --file prisma/activate-category-budgets.sql
       - run: npm run test:browser
+        env:
+          PENNYWISE_BUDGET_PILOT_USER_IDS: browser-test-account
       - name: Build with test configuration
         run: |
           export NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_test_$(printf '%s' 'clerk.example.test$' | base64 | tr -d '=\n')"
@@ -102,7 +105,7 @@ jobs:
             echo '::error::The prebuilt Vercel functions must package the Prisma engine for rhel-openssl-3.0.x.'
             exit 1
           fi
-      - name: Apply and verify the statement import schema
+      - name: Apply and verify additive database upgrades
         env:
           PENNYWISE_MIGRATION_DATABASE_URL: ${{ secrets.PENNYWISE_MIGRATION_DATABASE_URL }}
         run: |

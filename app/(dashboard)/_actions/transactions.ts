@@ -2,20 +2,20 @@
 
 import prisma from "@/lib/prisma";
 import { lockUserSettings, writeTransactions } from "@/lib/transaction-writes";
-import { transactionSchema, type CreateTransactionSchemaType } from "@/schema/transaction";
+import { manualTransactionSchema, type CreateTransactionSchemaType } from "@/schema/transaction";
 import { currentUser } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 
 export async function CreateTransaction(form: CreateTransactionSchemaType, currency: string) {
-  const parsed = transactionSchema(currency).safeParse(form);
+  const parsed = manualTransactionSchema(currency).safeParse(form);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const user = await currentUser();
   if (!user) redirect("/sign-in");
 
   const userId = user.id;
-  const { amount, category, description, type } = parsed.data;
+  const { amount, categoryId, description, type } = parsed.data;
   const date = new Date(parsed.data.date);
   return prisma.$transaction(async (tx) => {
     const settings = await lockUserSettings(tx, userId);
@@ -25,13 +25,13 @@ export async function CreateTransaction(form: CreateTransactionSchemaType, curre
     }
 
     const categoryRow = await tx.category.findUnique({
-      where: { name_userId_type: { name: category, userId, type } },
+      where: { id: categoryId, userId, type, archivedAt: null },
     });
     if (!categoryRow) return { error: "Choose an existing category for this transaction type." };
 
     await writeTransactions(tx, settings, userId, [{
       amount, date, type, description: description ?? "",
-      category: categoryRow.name, categoryIcon: categoryRow.icon,
+      category: categoryRow.name, categoryIcon: categoryRow.icon, categoryId: categoryRow.id,
     }]);
     return { success: true };
   });

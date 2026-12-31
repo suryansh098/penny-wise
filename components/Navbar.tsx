@@ -11,13 +11,14 @@ import { UserButton } from "@clerk/nextjs";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Menu } from "lucide-react";
 
-const items = [
+const baseItems = [
   { label: "Overview", link: "/" },
   { label: "Transactions", link: "/transactions" },
   { label: "Manage", link: "/manage" },
 ];
 
-function Navbar() {
+function Navbar({ budgetsEnabled = false }: { budgetsEnabled?: boolean }) {
+  const items = budgetsEnabled ? [...baseItems.slice(0, 2), { label: "Budgets", link: "/budgets" }, baseItems[2]] : baseItems;
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
 

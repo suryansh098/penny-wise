@@ -59,6 +59,8 @@ test("deployment migrates the Vercel database ahead of a stale fallback and chec
       await client.$executeRaw`ALTER TABLE "Transaction" DROP COLUMN "importBatchId"`;
       await client.$executeRaw`DROP TABLE "ImportBatch"`;
       await client.$executeRaw`DROP TABLE "StatementImportControl"`;
+      await client.$executeRaw`DROP INDEX "Transaction_userId_type_categoryId_date_idx"`;
+      await client.$executeRaw`ALTER TABLE "Transaction" DROP CONSTRAINT "Transaction_userId_categoryId_type_fkey"`;
     }
     await prisma.$executeRaw`
       INSERT INTO "Transaction" (id, "updatedAt", "userId", amount, description, date, type, category, "categoryIcon")
@@ -82,6 +84,31 @@ test("deployment migrates the Vercel database ahead of a stale fallback and chec
       assert.match(await deploy(1, config(database)), /could not obtain lock on relation "Transaction"/);
     }, { timeout: 22_000 });
     await deploy(0, `POSTGRES_PRISMA_URL="${database.href}"\n`);
+    const [ready] = await prisma.$queryRaw`
+      SELECT
+        (SELECT indisvalid FROM pg_index WHERE indexrelid =
+          '"Transaction_userId_type_categoryId_date_idx"'::regclass) AS index_ready,
+        (SELECT convalidated FROM pg_constraint WHERE conrelid = '"Transaction"'::regclass
+          AND conname = 'Transaction_userId_categoryId_type_fkey') AS foreign_key_ready
+    `;
+    assert.deepEqual(ready, { index_ready: true, foreign_key_ready: true });
+    await prisma.$executeRaw`DROP INDEX "Transaction_userId_type_categoryId_date_idx"`;
+    await prisma.$executeRaw`
+      INSERT INTO "Transaction" (id, "updatedAt", "userId", amount, description, date, type, category, "categoryIcon")
+      VALUES ('duplicate-owner', NOW(), 'test', 1.00, '', '2024-06-02', 'expense', 'Dining', 'D')
+    `;
+    await assert.rejects(prisma.$executeRaw`
+      CREATE UNIQUE INDEX CONCURRENTLY "Transaction_userId_type_categoryId_date_idx" ON "Transaction" ("userId")
+    `, (error) => error.meta?.code === "23505");
+    await deploy(0, config(database));
+    const [repaired] = await prisma.$queryRaw`
+      SELECT indisvalid AS valid, indnkeyatts AS columns FROM pg_index
+      WHERE indexrelid = '"Transaction_userId_type_categoryId_date_idx"'::regclass
+    `;
+    assert.deepEqual(repaired, { valid: true, columns: 4 });
+    await prisma.transaction.delete({ where: { id: "duplicate-owner" } });
+
+
     await prisma.statementImportControl.update({ where: { id: 1 }, data: { paused: true } });
     const pooled = new URL(database);
     pooled.searchParams.set("connection_limit", "2");
@@ -91,11 +118,11 @@ test("deployment migrates the Vercel database ahead of a stale fallback and chec
       data: { userId: "test", key: randomUUID(), requestHash: "legacy", currency: "INR", result: {} },
     });
     await assert.rejects(legacyWrite(), /CSV imports are paused/);
-    await check(0);
+    await check(2);
     await check(2, fallback);
 
     await deploy(0, "");
-    await check(0, fallback);
+    await check(2, fallback);
     assert.match(await deploy(1, config(fallback, database)), mismatch);
     assert.equal((await fallbackPrisma.statementImportControl.findUniqueOrThrow({ where: { id: 1 } })).paused, false);
     await fallbackPrisma.statementImportControl.update({ where: { id: 1 }, data: { paused: true } });

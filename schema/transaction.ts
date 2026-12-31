@@ -17,5 +17,10 @@ export function transactionSchema(currency?: string) {
   });
 }
 
-export const CreateTransactionSchema = transactionSchema();
-export type CreateTransactionSchemaType = z.infer<typeof CreateTransactionSchema>;
+export function manualTransactionSchema(currency?: string) {
+  return transactionSchema(currency).omit({ category: true }).extend({
+    categoryId: z.string({ required_error: "Choose a category." }).uuid("Choose a category."),
+  });
+}
+
+export type CreateTransactionSchemaType = z.infer<ReturnType<typeof manualTransactionSchema>>;

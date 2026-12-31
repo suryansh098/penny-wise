@@ -18,6 +18,6 @@ export async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T
 export function invalidateFinancialQueries(client: QueryClient) {
   return client.invalidateQueries({
     predicate: ({ queryKey }) =>
-      ["overview", "transactions", "userSettings"].some((key) => key === queryKey[0]),
+      ["overview", "transactions", "userSettings", "budgets"].some((key) => key === queryKey[0]),
   });
 }

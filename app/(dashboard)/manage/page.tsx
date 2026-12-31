@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/card";
 import { TransactionType } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PlusSquare, TrashIcon, TrendingDown, TrendingUp } from "lucide-react";
+import { PlusSquare, ArchiveIcon, TrendingDown, TrendingUp } from "lucide-react";
 import CreateCategoryDialog from "../_components/CreateCategoryDialog";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { Category, UserSettings } from "@prisma/client";
 import Link from "next/link";
 import { toast } from "sonner";
-import DeleteCategoryDialog from "../_components/DeleteCategoryDialog";
+import ArchiveCategoryDialog from "../_components/ArchiveCategoryDialog";
 
 function ManagePage() {
   return (
@@ -35,7 +35,7 @@ function ManagePage() {
           <CardHeader>
             <h2 className="section-heading">Currency</h2>
             <CardDescription>
-              You can change your currency until you record your first transaction.
+              You can change your currency until you record your first transaction or save a budget limit.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -71,7 +71,7 @@ function AccountCurrency() {
 
   if (settings.isError) return <QueryError message="Could not load currency." retry={settings.refetch} />;
   if (settings.isSuccess && !settings.data) return <Link href="/wizard" className="underline">Set up your currency</Link>;
-  if (settings.data?.currencyLocked) return <p className="text-sm">{settings.data.currency} · Locked after your first transaction</p>;
+  if (settings.data?.currencyLocked) return <p className="text-sm">{settings.data.currency} · Locked after your first transaction or budget limit</p>;
 
   return (
     <SkeletonWrapper isLoading={settings.isPending}>
@@ -89,8 +89,8 @@ function AccountCurrency() {
 
 function CategoryList({ type }: { type: TransactionType }) {
   const categoriesQuery = useQuery({
-    queryKey: ["categories", type],
-    queryFn: ({ signal }) => fetchJson<Category[]>(`/api/categories?type=${type}`, signal),
+    queryKey: ["categories", type, "manage"],
+    queryFn: ({ signal }) => fetchJson<Category[]>(`/api/categories?type=${type}&includeArchived=1`, signal),
   });
 
   const dataAvailable = categoriesQuery.data && categoriesQuery.data.length > 0;
@@ -146,7 +146,7 @@ function CategoryList({ type }: { type: TransactionType }) {
         {dataAvailable && (
           <div className="grid grid-flow-row gap-2 p-2 sm:grid-flow-row sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {categoriesQuery.data.map((category: Category) => (
-              <CategoryCard category={category} key={category.name} />
+              <CategoryCard category={category} key={category.id} />
             ))}
           </div>
         )}
@@ -164,20 +164,20 @@ function CategoryCard({ category }: { category: Category }) {
         </span>
         <span className="min-w-0 [overflow-wrap:anywhere]">{category.name}</span>
       </div>
-      <DeleteCategoryDialog
+      {category.archivedAt ? <p className="border-t p-2 text-center text-sm text-muted-foreground">Archived</p> : <ArchiveCategoryDialog
         category={category}
         trigger={
           <Button
             className="w-full rounded-t-none border-t text-muted-foreground hover:text-expense"
             variant="ghost"
             size="sm"
-            aria-label={`Remove ${category.name} category`}
+            aria-label={`Archive ${category.name} category`}
           >
-            <TrashIcon aria-hidden="true" />
-            Remove
+            <ArchiveIcon aria-hidden="true" />
+            Archive
           </Button>
         }
-      />
+      />}
     </div>
   );
 }

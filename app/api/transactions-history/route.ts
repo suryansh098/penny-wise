@@ -1,7 +1,8 @@
 import { decimalText } from "@/lib/money";
 import { GetFormatterForCurrency } from "@/lib/helpers";
 import prisma from "@/lib/prisma";
-import { OverviewQuerySchema } from "@/schema/overview";
+import { expenseScope, transactionRange } from "@/schema/transaction-scope";
+import type { Prisma } from "@prisma/client";
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -15,6 +16,8 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
+  const scope = expenseScope(searchParams);
+  if (scope === null) return Response.json({ error: "Invalid expense filter." }, { status: 400 });
   const batchId = searchParams.get("batch");
   if (batchId !== null) {
     if (!batchIdSchema.safeParse(batchId).success) {
@@ -27,24 +30,23 @@ export async function GET(request: Request) {
     if (!batch) return Response.json({ error: "Import batch not found." }, { status: 404 });
     return Response.json(await getTransactionsHistory(user.id, { importBatchId: batch.id }));
   }
-  const range = OverviewQuerySchema.safeParse({
-    from: searchParams.get("from"),
-    to: searchParams.get("to"),
-  });
-  if (!range.success) {
-    return Response.json({ error: "Invalid date range." }, { status: 400 });
-  }
+  const range = transactionRange(searchParams);
+  if (!range.success) return Response.json({ error: "Invalid date range." }, { status: 400 });
+  if (scope?.categoryId && !await prisma.category.findUnique({
+    where: { id: scope.categoryId, userId: user.id, type: "expense" }, select: { id: true },
+  })) return Response.json({ error: "Category not found." }, { status: 404 });
 
-  const transactions = await getTransactionsHistory(user.id, { date: range.data });
-
-  return Response.json(transactions);
+  return Response.json(await getTransactionsHistory(user.id, {
+    date: range.data,
+    ...(scope && { type: "expense", categoryId: scope.categoryId }),
+  }), { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export type GetTransactionHistoryResponseType = Awaited<
   ReturnType<typeof getTransactionsHistory>
 >;
 
-async function getTransactionsHistory(userId: string, scope: { date: { gte: Date; lt: Date } } | { importBatchId: string }) {
+async function getTransactionsHistory(userId: string, scope: Pick<Prisma.TransactionWhereInput, "date" | "importBatchId" | "categoryId" | "type">) {
   const userSettings = await prisma.userSettings.findUnique({
     where: {
       userId,

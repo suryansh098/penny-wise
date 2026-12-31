@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { currentUser } from "@clerk/nextjs/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -7,8 +7,10 @@ import {
   type ImportChoice, type ImportReview, type ImportRow, type SavedImportResult,
 } from "@/lib/import-review";
 import prisma from "@/lib/prisma";
+import { categoryCutoverReady } from "@/lib/budget-access";
+import { storedDateRange } from "@/lib/dates";
 import { canReviewStatementImport, importPausedMessage, statementImportsPaused } from "@/lib/statement-import-access";
-import { lockUserSettings, writeTransactions } from "@/lib/transaction-writes";
+import { lockUserSettings, writeTransactions, type TransactionWrite } from "@/lib/transaction-writes";
 import { CreateCategorySchema } from "@/schema/category";
 import { transactionSchema } from "@/schema/transaction";
 import { UpdateUserCurrencySchema } from "@/schema/userSettings";
@@ -26,16 +28,22 @@ const statementSchema = UpdateUserCurrencySchema.extend({
   rows: z.array(rowSchema).min(1).max(MAX_PDF_IMPORT_ROWS)
     .refine((rows) => rows.every((row, index) => !index || rows[index - 1].line < row.line)),
 });
+const decisionSchema = z.enum(["add", "match", "exclude"]);
+const expandedChoice = z.object({
+  decision: decisionSchema,
+  category: z.object({ name: statementText, create: z.boolean(), id: z.string().uuid().optional() }).optional(),
+});
+const packedChoice = z.tuple([decisionSchema, z.number().int().nonnegative().nullable()]);
+
 const requestSchema = z.discriminatedUnion("stage", [
   statementSchema.extend({ stage: z.literal("review") }),
   statementSchema.extend({
     stage: z.literal("confirm"),
     key: z.string().uuid(),
     snapshot: z.string().length(64),
-    choices: z.array(z.object({
-      decision: z.enum(["add", "match", "exclude"]),
-      category: z.object({ name: statementText, create: z.boolean() }).optional(),
-    })).max(MAX_PDF_IMPORT_ROWS),
+    choices: z.union([z.array(expandedChoice), z.array(packedChoice)]).refine((choices) => choices.length <= MAX_PDF_IMPORT_ROWS),
+    categoryVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+    categoryChoices: z.array(z.union([z.string().uuid(), z.object({ name: statementText })])).max(MAX_PDF_IMPORT_ROWS).optional(),
   }),
 ]);
 
@@ -88,7 +96,7 @@ async function getReview(tx: Prisma.TransactionClient, userId: string, currency:
       userId,
       amount: { in: [...new Set(rows.map(({ amount }) => amount))] },
       OR: days.map((day) => ({
-        date: { gte: new Date(day), lt: new Date(Date.parse(day) + 86_400_000) },
+        date: storedDateRange(new Date(day), new Date(Date.parse(day) + 86_400_000)),
       })),
     },
     select: { id: true, date: true, type: true, amount: true, description: true },
@@ -98,14 +106,14 @@ async function getReview(tx: Prisma.TransactionClient, userId: string, currency:
     ...row, date: row.date.toISOString().slice(0, 10), amount: row.amount.toFixed(2),
   })));
   const categories = await tx.category.findMany({
-    where: { userId, type: { in: ["income", "expense"] } },
-    select: { name: true, type: true, icon: true },
+    where: { userId, archivedAt: null, type: { in: ["income", "expense"] } },
+    select: { id: true, name: true, type: true, icon: true },
     orderBy: { name: "asc" },
   });
   return {
     review: {
       matches, snapshot: digest({ currency, rows, matches }),
-      categories: categories.map(({ name, type }) => ({ name, type })),
+      categories: categories.map(({ id, name, type }) => ({ id, name, type })),
     },
     categories,
   };
@@ -151,8 +159,26 @@ export async function POST(request: Request) {
   const amounts = transactionSchema(currency).shape.amount;
   const invalid = rows.find(({ amount }) => !amounts.safeParse(amount).success);
   if (invalid) return failure(`Check the amount on ${rowLabel(invalid.line)} for ${currency}.`, 400);
-  if (data.stage === "confirm" && data.choices.length !== rows.length) {
-    return failure("Choose a decision for every row before confirming.", 400);
+  const selections: ImportChoice[] = [];
+  if (data.stage === "confirm") {
+    if (data.choices.length !== rows.length) return failure("Choose a decision for every row before confirming.", 400);
+    if (data.categoryVersion === 3 && !data.categoryChoices) return failure("Review the category choices again.", 400);
+    if (data.categoryVersion !== 3 && data.categoryChoices) return failure("Review the category choices again.", 400);
+    for (const choice of data.choices) {
+      if (Array.isArray(choice) && data.categoryVersion === 3) {
+        const [decision, index] = choice;
+        const value = index === null ? undefined : data.categoryChoices?.[index];
+        if (decision === "add" ? value === undefined : index !== null) {
+          return failure("Review the category choices again.", 400);
+        }
+        selections.push({ decision, category: typeof value === "string" ? { id: value, name: "", create: false }
+          : value ? { name: value.name, create: true } : undefined });
+      } else if (!Array.isArray(choice) && data.categoryVersion !== 3) {
+        selections.push(choice);
+      } else {
+        return failure("Review the category choices again.", 400);
+      }
+    }
   }
 
   const userId = user.id;
@@ -187,9 +213,13 @@ export async function POST(request: Request) {
         return failure("Duplicate suggestions changed. Review the updated decisions before confirming.", 409, review);
       }
 
-      const choices: Record<number, ImportChoice> = Object.fromEntries(rows.map(({ line }, index) => [line, data.choices[index]]));
-      const additions: Omit<Prisma.TransactionCreateManyInput, "userId">[] = [];
-      const newCategories = new Map<string, z.infer<typeof CreateCategorySchema>>();
+      if (!data.categoryVersion && await categoryCutoverReady(tx)) {
+        return failure("Category selections have changed. Review them again before confirming.", 409, review);
+      }
+
+      const choices: Record<number, ImportChoice> = Object.fromEntries(rows.map(({ line }, index) => [line, selections[index]]));
+      const additions: TransactionWrite[] = [];
+      const newCategories = new Map<string, z.infer<typeof CreateCategorySchema> & { id: string }>();
       for (const row of rows) {
         const { decision, category } = choices[row.line];
         if (decision === "match") {
@@ -200,10 +230,13 @@ export async function POST(request: Request) {
         }
         if (decision !== "add") continue;
 
-        const name = category?.create && category.name.trim()
-          ? knownCategory(categories, { ...row, category: category.name.trim() })
-          : category?.name;
-        let resolved = categories.find((item) => item.type === row.type && item.name === name);
+        const name = category?.create ? knownCategory(categories, { ...row, category: category.name.trim() }) : category?.name;
+        let resolved = categories.find((item) => item.type === row.type && (
+          data.categoryVersion && !category?.create ? item.id === category?.id : item.name === name
+        ));
+        if (resolved && category?.create && data.categoryVersion) {
+          return failure(`Choose the existing category for ${rowLabel(row.line)}.`, 409, review);
+        }
         if (!resolved && category?.create) {
           const parsedCategory = CreateCategorySchema.safeParse({
             name: category.name, type: row.type, icon: row.type === "income" ? "💰" : "🏷️",
@@ -211,15 +244,17 @@ export async function POST(request: Request) {
           if (!parsedCategory.success) {
             return failure(`Enter a category name of 3–20 characters for ${rowLabel(row.line)}.`, 400);
           }
-          resolved = parsedCategory.data;
-          newCategories.set(JSON.stringify([row.type, resolved.name]), parsedCategory.data);
+          const key = JSON.stringify([row.type, parsedCategory.data.name]);
+          const draft = newCategories.get(key) ?? { ...parsedCategory.data, id: randomUUID() };
+          newCategories.set(key, draft);
+          resolved = draft;
         }
         if (!resolved) {
           return failure(`Choose an available category for ${rowLabel(row.line)}.`, 409, review);
         }
         additions.push({
           date: new Date(row.date), type: row.type, amount: row.amount, description: row.description,
-          category: resolved.name, categoryIcon: resolved.icon,
+          category: resolved.name, categoryIcon: resolved.icon, categoryId: resolved.id,
         });
       }
 

@@ -44,7 +44,7 @@ Fill in your Clerk keys and PostgreSQL connection URLs in `.env`. The variable n
 
 ```bash
 npx prisma db push
-npx prisma db execute --schema prisma/schema.prisma --file prisma/upgrade-statement-import.sql
+node prisma/deploy-statement-import.mjs .env
 npm run dev
 ```
 
@@ -62,7 +62,7 @@ For an existing database, follow the [database upgrade guide](docs/database-upgr
 | `npm run test:browser` | Playwright browser tests |
 | `npm run build` | Production build |
 
-For PostgreSQL integration tests, set `PENNYWISE_TEST_DATABASE_URL` to a disposable local database with the current schema and the statement import SQL applied. Browser tests use Chromium. [CI workflow](.github/workflows/ci-cd.yml)
+For PostgreSQL integration tests, set `PENNYWISE_TEST_DATABASE_URL` to a disposable local database initialized by the commands above. Run the Node tests before activating budgets. For the Budgets browser test, apply the category activation SQL to the disposable database and set `PENNYWISE_BUDGET_PILOT_USER_IDS=browser-test-account`. Browser tests use Chromium. [CI workflow](.github/workflows/ci-cd.yml)
 
 **Built with** Next.js 15, React 19, TypeScript, Prisma, PostgreSQL, Clerk, TanStack Query and Table, Recharts, Tailwind CSS, and shadcn/ui.
 

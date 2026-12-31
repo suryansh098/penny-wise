@@ -21,7 +21,7 @@ export async function UpdateUserCurrency(currency: string) {
     RETURNING "userId", "currency", "currencyLocked"
   `;
 
-  if (!settings) return { error: "Currency is locked after your first transaction." };
+  if (!settings) return { error: "Currency is locked after your first transaction or budget limit." };
 
   revalidatePath("/");
   return { settings };

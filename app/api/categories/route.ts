@@ -19,14 +19,17 @@ export async function GET(request: Request) {
   }
 
   const type = queryParams.data;
+  const includeArchived = searchParams.get("includeArchived");
+  if (includeArchived !== null && includeArchived !== "1") {
+    return Response.json({ error: "Invalid category scope." }, { status: 400 });
+  }
   const categories = await prisma.category.findMany({
     where: {
       userId: user.id,
+      ...(includeArchived === null && { archivedAt: null }),
       ...(type && { type }),
     },
-    orderBy: {
-      name: "asc",
-    },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
   });
 
   return Response.json(categories);

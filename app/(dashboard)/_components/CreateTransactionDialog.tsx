@@ -13,7 +13,7 @@ import {
 import { TransactionType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
-  transactionSchema,
+  manualTransactionSchema,
   CreateTransactionSchemaType,
 } from "@/schema/transaction";
 import { ReactNode, useRef, useState } from "react";
@@ -54,7 +54,7 @@ function CreateTransactionDialog({ trigger, type, currency }: Props) {
   const [open, setOpen] = useState(false);
   const submitting = useRef(false);
   const form = useForm<CreateTransactionSchemaType>({
-    resolver: zodResolver(transactionSchema(currency)),
+    resolver: zodResolver(manualTransactionSchema(currency)),
     defaultValues: { type, date: calendarDate(new Date()) },
   });
   const queryClient = useQueryClient();
@@ -137,7 +137,7 @@ function CreateTransactionDialog({ trigger, type, currency }: Props) {
               <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
                 <FormField
                   control={form.control}
-                  name="category"
+                  name="categoryId"
                   render={({ field }) => (
                     <FormItem className="min-w-0">
                       <FormLabel>Category <span aria-hidden="true">*</span></FormLabel>
